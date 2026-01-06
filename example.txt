@@ -1,0 +1,5437 @@
+Basic Level Questions
+Q1: What is FastAPI and why is it popular?
+Answer (English):
+FastAPI is a modern, fast web framework for building APIs with Python. It's popular because:
+
+High performance (comparable to Node.js and Go)
+Automatic API documentation (Swagger UI)
+Built-in data validation using Pydantic
+Type hints support
+Easy to learn and use
+
+Explanation (Tanglish):
+FastAPI oru modern Python framework da. Idhu romba fast-aa work pannum, Node.js mari performance irukum. Main specialty ennaana, nee code ezhudhi mudichathum automatic-aa documentation generate agidum (Swagger UI la). Plus, data validation ellam built-in-aa irukum, so nee separate-aa check panna vendam. Type hints use pannalaam, adhunala bugs kammi aagum.
+
+Q2: How do you create a basic FastAPI application?
+Answer (English):
+pythonfrom fastapi import FastAPI
+
+app = FastAPI()
+
+@app.get("/")
+def read_root():
+    return {"message": "Hello World"}
+
+@app.get("/items/{item_id}")
+def read_item(item_id: int):
+    return {"item_id": item_id}
+Run with: uvicorn main:app --reload
+Explanation (Tanglish):
+First, FastAPI-ya import pannu. Aprom app = FastAPI() create pannu. Endpoints create panna @app.get() or @app.post() decorators use pannu. Path parameters-ah curly braces {} kulla podunga. Type hints (item_id: int) mandatory illa, but highly recommended. Uvicorn-oda project-ah run pannunga, --reload flag potta code change pannumbodhu automatic-aa restart aagum.
+
+Intermediate Level Questions
+Q3: What is Pydantic and how is it used in FastAPI?
+Answer (English):
+Pydantic is a data validation library used for request/response models in FastAPI.
+pythonfrom pydantic import BaseModel
+
+class User(BaseModel):
+    name: str
+    email: str
+    age: int
+
+@app.post("/users/")
+def create_user(user: User):
+    return {"user": user.name, "email": user.email}
+Explanation (Tanglish):
+Pydantic oru validation library. Idhu automatic-aa data validate pandrum. Nee BaseModel inherit panni class create pannunga. Anga data type specify pannunga (str, int, etc.). Ippadi panna user wrong data anuppuna automatic-aa error return pannidum. Example: age field-ku string anuppuna "validation error" kudukum. Idhu database-ku munadiye data-va clean pannidum, so security romba nalla irukum.
+
+Q4: Explain Path Parameters vs Query Parameters with examples.
+Answer (English):
+python# Path Parameter - Required, part of URL
+@app.get("/users/{user_id}")
+def get_user(user_id: int):
+    return {"user_id": user_id}
+# URL: /users/123
+
+# Query Parameter - Optional, after ?
+@app.get("/items/")
+def get_items(skip: int = 0, limit: int = 10):
+    return {"skip": skip, "limit": limit}
+# URL: /items/?skip=5&limit=20
+Explanation (Tanglish):
+Path Parameters: URL-oda part, mandatory (required). Example: /users/123 - inga 123 is path parameter. User ID mari unique values-kku use pannunga.
+Query Parameters: URL-ku aprm ? mark pottu varuum. Optional-aa irukum, default values kudukalam. Filtering, pagination-ku use pannunga. Example: /items/?skip=5&limit=20 - inga skip & limit query parameters. User anupala default values use aagidum.
+Key difference: Path = URL-la irukum (mandatory), Query = URL-ku aprm ? mark-oda varuum (optional).
+
+Q5: How do you handle database operations in FastAPI?
+Answer (English):
+pythonfrom sqlalchemy import create_engine, Column, Integer, String
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import sessionmaker
+
+DATABASE_URL = "postgresql://user:password@localhost/dbname"
+engine = create_engine(DATABASE_URL)
+SessionLocal = sessionmaker(bind=engine)
+Base = declarative_base()
+
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String)
+    email = Column(String, unique=True)
+
+# Dependency
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+@app.post("/users/")
+def create_user(user: UserCreate, db: Session = Depends(get_db)):
+    db_user = User(name=user.name, email=user.email)
+    db.add(db_user)
+    db.commit()
+    db.refresh(db_user)
+    return db_user
+Explanation (Tanglish):
+SQLAlchemy use panni database-oda connect pannunga. create_engine use panni connection create pannunga. SessionLocal - idhu database session manage pannum. Base - idhu models create panna use aagum.
+Models create panna Base inherit pannu, __tablename__ specify pannu. Columns define pannu data types-oda.
+Important concept - Dependency Injection: get_db() function database session-ah handle pannum. Idhu automatic-aa open panni close pandrum (try-finally la). API function-la Depends(get_db) use panna, FastAPI automatic-aa database session pass pannidum.
+CRUD operations: db.add() - insert, db.commit() - save changes, db.refresh() - latest data get pannuradhu.
+
+Advanced Level Questions
+Q6: Explain JWT Authentication implementation in FastAPI.
+Answer (English):
+pythonfrom fastapi import Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from jose import JWTError, jwt
+from passlib.context import CryptContext
+from datetime import datetime, timedelta
+
+SECRET_KEY = "your-secret-key"
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 30
+
+pwd_context = CryptContext(schemes=["bcrypt"])
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+
+def create_access_token(data: dict):
+    to_encode = data.copy()
+    expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+def verify_token(token: str = Depends(oauth2_scheme)):
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        username: str = payload.get("sub")
+        if username is None:
+            raise HTTPException(status_code=401)
+        return username
+    except JWTError:
+        raise HTTPException(status_code=401)
+
+@app.post("/token")
+def login(form_data: OAuth2PasswordRequestForm = Depends()):
+    # Verify user credentials
+    user = authenticate_user(form_data.username, form_data.password)
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    
+    access_token = create_access_token(data={"sub": user.username})
+    return {"access_token": access_token, "token_type": "bearer"}
+
+@app.get("/users/me")
+def read_users_me(current_user: str = Depends(verify_token)):
+    return {"username": current_user}
+Explanation (Tanglish):
+JWT (JSON Web Token) - idhu user authentication-ku use aagum. Password mari ellaa request-layum anuppadhukku badil, one-time token generate panni anupuvom.
+Flow purinjikonga:
+
+Login: User username + password anuppuvan
+Token Generate: Server password check panni, correct-aa irundhaa JWT token create pannum
+Token Return: Token-ah user-ku return pannum
+Protected Routes: User indha token-ah header-la anuppuvan (Authorization: Bearer <token>)
+Verification: Server token-ah decode panni verify pannum
+
+Key Concepts:
+
+SECRET_KEY: Token encrypt/decrypt panna use aagiradhu, idhu secret-aa vekanum
+ALGORITHM: "HS256" - encryption algorithm
+timedelta: Token-ku expiry time set pannuradhu (30 mins)
+pwd_context: Password-ah hash panna use pannuradhu (bcrypt algorithm)
+OAuth2PasswordBearer: Token-ah extract panna helper
+
+Security Tips:
+
+Password-ah plain text-la store panna kudaadhu, hash pannunga
+Token expiry time set pannunga
+HTTPS use pannunga production-la
+SECRET_KEY-ah environment variable-la vekanum, code-la hard-code panna kudaadhu
+
+
+Q7: How do you implement background tasks in FastAPI?
+Answer (English):
+pythonfrom fastapi import BackgroundTasks
+
+def send_email(email: str, message: str):
+    # Simulate email sending
+    print(f"Sending email to {email}: {message}")
+    time.sleep(5)  # Simulate delay
+
+@app.post("/send-notification/")
+def send_notification(
+    email: str, 
+    background_tasks: BackgroundTasks
+):
+    background_tasks.add_task(send_email, email, "Welcome!")
+    return {"message": "Notification will be sent"}
+Explanation (Tanglish):
+Background tasks - idhu long-running operations-ah background-la run panna use aagiradhu. User wait panna venaam.
+Use Cases:
+
+Email anuppadhu
+File processing
+Database backup
+Report generation
+
+How it works:
+BackgroundTasks inject pannunga function-la. add_task() method use panni function-ah add pannunga. Response immediate-aa return aagum, background-la task run aagidum.
+Important: Response kuduthathukku aprm thaan background task execute aagidum. Oru nalla alternative - Celery use pannu heavy tasks-ku, Redis queue-oda.
+
+Q8: What are dependency injection and middleware in FastAPI?
+Answer (English):
+python# Dependency Injection
+from fastapi import Depends
+
+def common_parameters(q: str = None, skip: int = 0, limit: int = 100):
+    return {"q": q, "skip": skip, "limit": limit}
+
+@app.get("/items/")
+def read_items(commons: dict = Depends(common_parameters)):
+    return commons
+
+# Middleware
+from fastapi.middleware.cors import CORSMiddleware
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Custom Middleware
+@app.middleware("http")
+async def add_process_time_header(request: Request, call_next):
+    start_time = time.time()
+    response = await call_next(request)
+    process_time = time.time() - start_time
+    response.headers["X-Process-Time"] = str(process_time)
+    return response
+Explanation (Tanglish):
+Dependency Injection:
+Code reuse panna romba useful. Common logic (database session, authentication) ellam separate function-aa ezhudhi Depends() use panni inject pannunga. DRY principle (Don't Repeat Yourself) follow pannalam.
+Middleware:
+Middleware - ellaa requests-kum common-aa run aagura code. Request varumbodhu & response pogudhukku munadi execute aagidum.
+Common Uses:
+
+CORS (Cross-Origin): React mari frontend-la irundhu API call pannudhukku permission kudukuradhu
+Authentication check
+Logging
+Request timing
+Rate limiting
+
+Custom Middleware: @app.middleware("http") decorator use pannu. call_next() function next middleware/endpoint-ku request pass pannum. Request process time, logging ellam inga add pannalam.
+
+Scenario-Based Questions
+Q9: How would you handle file uploads in FastAPI?
+Answer (English):
+pythonfrom fastapi import File, UploadFile
+
+@app.post("/uploadfile/")
+async def create_upload_file(file: UploadFile = File(...)):
+    contents = await file.read()
+    
+    # Save file
+    with open(f"uploads/{file.filename}", "wb") as f:
+        f.write(contents)
+    
+    return {
+        "filename": file.filename,
+        "content_type": file.content_type,
+        "size": len(contents)
+    }
+
+# Multiple files
+@app.post("/uploadfiles/")
+async def create_upload_files(files: list[UploadFile] = File(...)):
+    return [{"filename": file.filename} for file in files]
+Explanation (Tanglish):
+File upload panna UploadFile type use pannunga. File(...) - mandatory file upload nu indicate pannum.
+Key points:
+
+async/await use pannunga file operations-ku
+file.read() - file content-ah read pannum
+file.filename - original file name
+file.content_type - file type (image/jpeg, application/pdf, etc.)
+
+Multiple files: List use pannunga - list[UploadFile]
+Production tips:
+
+File size limit set pannunga
+Allowed file types validate pannunga
+Unique filename generate pannunga (UUID use pannu)
+Cloud storage use pannunga (AWS S3, Google Cloud Storage)
+Virus scan pannunga uploaded files-ah
+
+
+Q10: How do you test FastAPI applications?
+Answer (English):
+pythonfrom fastapi.testclient import TestClient
+import pytest
+
+client = TestClient(app)
+
+def test_read_main():
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.json() == {"message": "Hello World"}
+
+def test_create_user():
+    response = client.post(
+        "/users/",
+        json={"name": "Test User", "email": "test@example.com"}
+    )
+    assert response.status_code == 200
+    assert response.json()["name"] == "Test User"
+
+# Test with database
+@pytest.fixture
+def test_db():
+    # Setup test database
+    Base.metadata.create_all(bind=engine)
+    yield
+    # Teardown
+    Base.metadata.drop_all(bind=engine)
+
+def test_create_user_db(test_db):
+    response = client.post("/users/", json={"name": "Test"})
+    assert response.status_code == 200
+Explanation (Tanglish):
+Testing romba important. TestClient use panni API test pannalam, actual server run panna venaam.
+Testing Types:
+
+Unit Tests: Individual functions test panradhu
+Integration Tests: Database-oda serndhu test panradhu
+API Tests: Endpoints test panradhu
+
+Pytest use pannunga:
+
+assert statements use panni results verify pannunga
+@pytest.fixture - setup & teardown operations-ku
+Test database separate-aa create pannunga, production DB touch panna kudaadhu
+
+Best Practices:
+
+Ellaa endpoints-kum test ezhudhunga
+Success & failure cases rendu test pannunga
+Status codes check pannunga
+Response data validate pannunga
+Authentication test pannunga
+Edge cases test pannunga
+
+Complete FastAPI Mock Interview - 120+ Questions & Answers
+Previous 10 Questions Covered Above
+
+Section 2: Advanced FastAPI Concepts (Questions 11-30)
+Q11: What is CORS and how do you configure it in FastAPI?
+Answer (English):
+pythonfrom fastapi.middleware.cors import CORSMiddleware
+
+app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "https://myapp.com"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["*"],
+    expose_headers=["X-Custom-Header"],
+    max_age=3600,
+)
+Explanation (Tanglish):
+CORS (Cross-Origin Resource Sharing) - idhu security feature. Browser different domain-la irundhu API call panna prevent pannum by default. Example: frontend localhost:3000 la run aagudhu, backend localhost:8000 la run aagudhu - indha rendu different origins.
+Configuration options:
+
+allow_origins: Which domains API access pannalam (wildcard "*" use panna kudaadhu production-la)
+allow_credentials: Cookies anuppalam-nu permission
+allow_methods: Which HTTP methods allow pannuradhu
+allow_headers: Which headers accept pannuradhu
+expose_headers: Which custom headers frontend pakkanum
+max_age: Preflight request cache panna duration (seconds)
+
+Security tip: Production-la specific domains mattum allow pannunga, ["*"] use panna kudaadhu.
+
+Q12: Explain Request Validation with Field validators in Pydantic.
+Answer (English):
+pythonfrom pydantic import BaseModel, Field, validator, EmailStr
+from typing import Optional
+
+class User(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    email: EmailStr
+    age: int = Field(..., ge=18, le=120)
+    password: str = Field(..., min_length=8)
+    phone: Optional[str] = Field(None, regex=r'^\+?1?\d{9,15}$')
+    
+    @validator('username')
+    def username_alphanumeric(cls, v):
+        assert v.isalnum(), 'must be alphanumeric'
+        return v
+    
+    @validator('password')
+    def password_strength(cls, v):
+        if not any(char.isdigit() for char in v):
+            raise ValueError('must contain at least one digit')
+        if not any(char.isupper() for char in v):
+            raise ValueError('must contain at least one uppercase letter')
+        return v
+
+    class Config:
+        schema_extra = {
+            "example": {
+                "username": "john123",
+                "email": "john@example.com",
+                "age": 25,
+                "password": "SecurePass123",
+                "phone": "+919876543210"
+            }
+        }
+Explanation (Tanglish):
+Pydantic-la romba powerful validation options irukku:
+Field Validators:
+
+min_length, max_length: String length check
+ge (greater than or equal), le (less than or equal): Number range
+regex: Pattern matching (phone number, postal code)
+EmailStr: Built-in email validation (email-validator library install pannanum)
+
+Custom Validators:
+@validator decorator use panni custom logic ezhudhunga. Username alphanumeric-aa irukka check panradhu, password-la number & uppercase letter irukka check panradhu ellam custom validators.
+Important points:
+
+Validation automatic-aa run aagidum
+Error message clear-aa irukum
+Frontend-ku validation rules theriyum (OpenAPI schema-la irukum)
+Optional use panna field mandatory illa
+
+Config class: Example data kuduthaa, Swagger UI-la users-ku helpful-aa irukum.
+
+Q13: How do you handle API versioning in FastAPI?
+Answer (English):
+pythonfrom fastapi import APIRouter
+
+# Method 1: URL Path Versioning
+app = FastAPI()
+
+v1_router = APIRouter(prefix="/api/v1")
+v2_router = APIRouter(prefix="/api/v2")
+
+@v1_router.get("/users")
+def get_users_v1():
+    return {"version": "1.0", "users": []}
+
+@v2_router.get("/users")
+def get_users_v2():
+    return {"version": "2.0", "users": [], "total": 0}
+
+app.include_router(v1_router)
+app.include_router(v2_router)
+
+# Method 2: Header Versioning
+from fastapi import Header
+
+@app.get("/users")
+def get_users(api_version: str = Header(default="v1", alias="X-API-Version")):
+    if api_version == "v2":
+        return {"version": "2.0", "users": [], "total": 0}
+    return {"version": "1.0", "users": []}
+
+# Method 3: Query Parameter Versioning
+@app.get("/users")
+def get_users(version: str = "v1"):
+    if version == "v2":
+        return {"version": "2.0", "users": [], "total": 0}
+    return {"version": "1.0", "users": []}
+Explanation (Tanglish):
+API versioning romba important. Old clients-ku support kudukanum, new features add pannanum. Breaking changes varumbodhu version change pannanum.
+3 Methods:
+1. URL Path Versioning (Most Common):
+
+URL-layae version irukum: /api/v1/users, /api/v2/users
+Users-ku clear-aa theriyum which version use panranga
+APIRouter use panni different routers create pannunga
+Easy to maintain & document
+
+2. Header Versioning:
+
+HTTP header-la version anuppuradhu: X-API-Version: v2
+URL clean-aa irukum
+But users-ku slightly complex
+
+3. Query Parameter:
+
+Query param-aa version: /users?version=v2
+Simple but URL messy-aa theriyum
+
+Best Practices:
+
+URL path versioning use pannunga (industry standard)
+Major changes mattum version change pannunga (v1, v2)
+Deprecation notice kuduthuttu old version remove pannunga
+Old version-ku support atleast 6 months kudukanum
+Breaking changes documentation-la clear-aa mention pannunga
+
+
+Q14: Explain WebSockets implementation in FastAPI.
+Answer (English):
+pythonfrom fastapi import WebSocket, WebSocketDisconnect
+from typing import List
+
+class ConnectionManager:
+    def __init__(self):
+        self.active_connections: List[WebSocket] = []
+    
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        self.active_connections.append(websocket)
+    
+    def disconnect(self, websocket: WebSocket):
+        self.active_connections.remove(websocket)
+    
+    async def send_personal_message(self, message: str, websocket: WebSocket):
+        await websocket.send_text(message)
+    
+    async def broadcast(self, message: str):
+        for connection in self.active_connections:
+            await connection.send_text(message)
+
+manager = ConnectionManager()
+
+@app.websocket("/ws/{client_id}")
+async def websocket_endpoint(websocket: WebSocket, client_id: int):
+    await manager.connect(websocket)
+    try:
+        while True:
+            data = await websocket.receive_text()
+            await manager.send_personal_message(f"You wrote: {data}", websocket)
+            await manager.broadcast(f"Client #{client_id} says: {data}")
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
+        await manager.broadcast(f"Client #{client_id} left the chat")
+Explanation (Tanglish):
+WebSocket - idhu real-time two-way communication. Normal HTTP-la request-response pattern, but WebSocket-la continuous connection irukum.
+Use Cases:
+
+Chat applications
+Live notifications
+Real-time dashboards
+Live sports scores
+Stock price updates
+Multiplayer games
+
+How it works:
+
+Connection: Client connection request anuppum, server accept pannum
+Bidirectional: Client/Server rendu perumae message anupalam
+Persistent: Connection open-aa irundhuttu irukum (close pannumbodhu mattum close aagidum)
+
+ConnectionManager Class:
+
+active_connections: Connected users list
+connect(): New user join aagum
+disconnect(): User leave aagum
+send_personal_message(): Specific user-ku message
+broadcast(): Ellaa users-kukkum message
+
+Important:
+
+async/await mandatory for WebSocket
+WebSocketDisconnect exception handle pannanum
+Production-la Redis use panni multiple servers-ku scale pannalam
+
+
+Q15: How do you implement Rate Limiting in FastAPI?
+Answer (English):
+pythonfrom fastapi import Request, HTTPException
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+
+limiter = Limiter(key_func=get_remote_address)
+app = FastAPI()
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# Basic rate limiting
+@app.get("/limited")
+@limiter.limit("5/minute")
+async def limited_endpoint(request: Request):
+    return {"message": "This is rate limited"}
+
+# Different limits for different endpoints
+@app.post("/api/login")
+@limiter.limit("3/minute")
+async def login(request: Request):
+    return {"message": "Login attempt"}
+
+@app.get("/api/data")
+@limiter.limit("100/hour")
+async def get_data(request: Request):
+    return {"data": []}
+
+# Custom rate limit with Redis
+from redis import Redis
+redis_client = Redis(host='localhost', port=6379, db=0)
+
+async def rate_limit_check(request: Request):
+    ip = request.client.host
+    key = f"rate_limit:{ip}"
+    
+    count = redis_client.get(key)
+    if count and int(count) >= 100:
+        raise HTTPException(status_code=429, detail="Too many requests")
+    
+    redis_client.incr(key)
+    redis_client.expire(key, 3600)  # 1 hour
+Explanation (Tanglish):
+Rate limiting - oru user romba requests anuppuradha prevent panradhu. DDoS attacks, abuse prevent panna useful.
+Why need?:
+
+Server resources protect panradhu
+API abuse prevent panradhu
+Fair usage ensure panradhu
+Cost control (cloud services charge pannum)
+
+Implementation methods:
+1. SlowAPI (Simple):
+
+@limiter.limit("5/minute") - 5 requests per minute allow
+IP address-based limiting
+In-memory storage (single server-ku mattum)
+
+2. Redis (Production):
+
+Distributed rate limiting (multiple servers)
+Persistent storage
+More control & flexibility
+User-based, IP-based, API key-based ellam pannalam
+
+Rate limit formats:
+
+"5/minute" - 5 per minute
+"100/hour" - 100 per hour
+"1000/day" - 1000 per day
+
+Best Practices:
+
+Public endpoints-ku strict limits
+Authenticated users-ku relaxed limits
+Different endpoints-ku different limits
+Rate limit info headers-la send pannunga (X-RateLimit-Limit, X-RateLimit-Remaining)
+429 status code return pannunga (Too Many Requests)
+
+
+Q16: Explain Request Lifecycle and Event Handlers in FastAPI.
+Answer (English):
+pythonfrom fastapi import FastAPI, Request
+import time
+
+app = FastAPI()
+
+# Startup event
+@app.on_event("startup")
+async def startup_event():
+    print("Application starting...")
+    # Initialize database connections
+    # Load ML models
+    # Connect to Redis/Cache
+    # Schedule background tasks
+
+# Shutdown event
+@app.on_event("shutdown")
+async def shutdown_event():
+    print("Application shutting down...")
+    # Close database connections
+    # Save data
+    # Clean up resources
+
+# Middleware - runs before every request
+@app.middleware("http")
+async def add_process_time_header(request: Request, call_next):
+    start_time = time.time()
+    print(f"Request started: {request.url.path}")
+    
+    response = await call_next(request)
+    
+    process_time = time.time() - start_time
+    response.headers["X-Process-Time"] = str(process_time)
+    print(f"Request completed in {process_time:.2f}s")
+    
+    return response
+
+# Lifespan context manager (New method)
+from contextlib import asynccontextmanager
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    print("Starting up...")
+    yield
+    # Shutdown
+    print("Shutting down...")
+
+app = FastAPI(lifespan=lifespan)
+```
+
+**Explanation (Tanglish):**
+Request lifecycle - oru request varadhukku start pandradhula irundhu response pogudhukku finish panambudhukku vara process.
+
+**Lifecycle stages:**
+
+**1. Startup Event:**
+- Application start aagumbodhu one-time run aagidum
+- Database connection create panradhu
+- ML models load panradhu
+- Cache initialize panradhu
+- Config files load panradhu
+
+**2. Middleware:**
+- Ellaa requests-kukkum run aagidum
+- Request varumbodhu munnadi run aagidum
+- Response pogumbodhu aprm run aagidum
+- Logging, authentication, timing ellam inga add pannalam
+
+**3. Route Handler:**
+- Actual endpoint function
+- Business logic inga irukum
+
+**4. Shutdown Event:**
+- Application stop aagumbodhu run aagidum
+- Connections close panradhu
+- Cleanup operations
+- Data save panradhu
+
+**Request Flow:**
+```
+Startup Event (once)
+    ↓
+Middleware (before)
+    ↓
+Route Handler
+    ↓
+Middleware (after)
+    ↓
+Response
+    ↓
+Shutdown Event (once)
+New method - Lifespan:
+Context manager use panni startup & shutdown rendu handle pannalam. Clean-aa irukum, recommended approach idhu.
+
+Q17: How do you handle large file downloads/streaming in FastAPI?
+Answer (English):
+pythonfrom fastapi import FastAPI
+from fastapi.responses import StreamingResponse, FileResponse
+import io
+import csv
+
+# Method 1: File Response (for existing files)
+@app.get("/download/file")
+async def download_file():
+    file_path = "large_file.pdf"
+    return FileResponse(
+        path=file_path,
+        filename="download.pdf",
+        media_type="application/pdf"
+    )
+
+# Method 2: Streaming Response (for generated content)
+@app.get("/download/csv")
+async def download_csv():
+    def generate_csv():
+        output = io.StringIO()
+        writer = csv.writer(output)
+        
+        # Write header
+        writer.writerow(['ID', 'Name', 'Email'])
+        yield output.getvalue()
+        output.seek(0)
+        output.truncate(0)
+        
+        # Write rows in chunks
+        for i in range(10000):
+            writer.writerow([i, f'User{i}', f'user{i}@example.com'])
+            if i % 100 == 0:  # Send every 100 rows
+                yield output.getvalue()
+                output.seek(0)
+                output.truncate(0)
+    
+    return StreamingResponse(
+        generate_csv(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=data.csv"}
+    )
+
+# Method 3: Chunked file reading
+@app.get("/download/large")
+async def download_large_file():
+    file_path = "very_large_file.zip"
+    
+    def iterfile():
+        with open(file_path, mode="rb") as file_like:
+            chunk_size = 1024 * 1024  # 1MB chunks
+            while chunk := file_like.read(chunk_size):
+                yield chunk
+    
+    return StreamingResponse(
+        iterfile(),
+        media_type="application/zip",
+        headers={"Content-Disposition": "attachment; filename=download.zip"}
+    )
+
+# Method 4: S3 signed URL (for cloud storage)
+import boto3
+from datetime import timedelta
+
+@app.get("/download/s3/{file_key}")
+async def download_from_s3(file_key: str):
+    s3_client = boto3.client('s3')
+    
+    # Generate pre-signed URL
+    url = s3_client.generate_presigned_url(
+        'get_object',
+        Params={'Bucket': 'my-bucket', 'Key': file_key},
+        ExpiresIn=3600  # 1 hour
+    )
+    
+    return {"download_url": url}
+Explanation (Tanglish):
+Large files download panna memory efficient-aa handle pannanum, illana server crash aagidum.
+Methods:
+1. FileResponse:
+
+Existing files download panna use pannunga
+Automatic-aa chunked-aa send pannum
+Simple & efficient
+media_type specify pannunga (PDF, Excel, ZIP)
+
+2. StreamingResponse:
+
+Content generate pannumbodhu send pannum (on-the-fly)
+Memory-la full file load panna venaam
+Generator function use pannunga (yield)
+Large CSV, reports generate panna perfect
+
+3. Chunked Reading:
+
+Very large files-ku
+1MB chunks-aa read panni send pannum
+Memory usage constant-aa irukum
+File size evlo perusa irundhaalum handle pannum
+
+4. S3 Signed URL (Best for production):
+
+Cloud storage-la file irukka
+Direct link generate pannunga
+Server load illa
+Secure & scalable
+Expiry time set pannalam
+
+Best Practices:
+
+Content-Disposition header use pannunga (browser download pannum)
+Appropriate media_type specify pannunga
+Large files-ku streaming use pannunga
+Production-la cloud storage use pannunga (S3, GCS)
+Download progress show panna frontend-la handle pannunga
+
+
+Q18: How do you implement custom exception handlers?
+Answer (English):
+pythonfrom fastapi import FastAPI, Request, HTTPException
+from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
+
+app = FastAPI()
+
+# Custom Exception Class
+class CustomException(Exception):
+    def __init__(self, name: str, detail: str):
+        self.name = name
+        self.detail = detail
+
+# Custom Exception Handler
+@app.exception_handler(CustomException)
+async def custom_exception_handler(request: Request, exc: CustomException):
+    return JSONResponse(
+        status_code=418,
+        content={
+            "error": exc.name,
+            "detail": exc.detail,
+            "path": str(request.url)
+        }
+    )
+
+# Validation Error Handler
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    errors = []
+    for error in exc.errors():
+        errors.append({
+            "field": " -> ".join(str(x) for x in error["loc"]),
+            "message": error["msg"],
+            "type": error["type"]
+        })
+    
+    return JSONResponse(
+        status_code=422,
+        content={
+            "error": "Validation Error",
+            "details": errors
+        }
+    )
+
+# HTTP Exception Handler (Override default)
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "error": "HTTP Exception",
+            "status_code": exc.status_code,
+            "detail": exc.detail,
+            "timestamp": datetime.now().isoformat()
+        }
+    )
+
+# Global Exception Handler
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    # Log the error
+    print(f"Unhandled exception: {exc}")
+    
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": "Internal Server Error",
+            "message": "Something went wrong",
+            "request_id": "generated-uuid"
+        }
+    )
+
+# Using exceptions in routes
+@app.get("/users/{user_id}")
+async def get_user(user_id: int):
+    if user_id == 0:
+        raise CustomException(
+            name="InvalidUserID",
+            detail="User ID cannot be zero"
+        )
+    
+    if user_id < 0:
+        raise HTTPException(
+            status_code=400,
+            detail="User ID must be positive"
+        )
+    
+    return {"user_id": user_id}
+Explanation (Tanglish):
+Exception handlers - errors-ah proper-aa handle panni user-friendly response kudukradhu.
+Types of Exception Handlers:
+1. Custom Exception:
+
+Your own exception class create pannunga
+Specific business logic errors-ku
+Custom error format kudukalam
+Status code, error message control pannalam
+
+2. Validation Error Handler:
+
+Pydantic validation fail aanaa run aagidum
+Field-wise errors nicely format pannunga
+User-ku clear-aa theriyum enna error
+
+3. HTTP Exception Handler:
+
+Built-in HTTP exceptions override pannunga
+404, 403, 401 ellam inga handle pannunga
+Consistent error format across all endpoints
+
+4. Global Exception Handler:
+
+Unhandled exceptions ellam inga varum
+Last safety net
+Log errors for debugging
+User-ku generic message show pannunga (security-ku)
+
+Best Practices:
+
+Sensitive information leak panna kudaadhu (database errors, stack traces)
+Consistent error format maintain pannunga
+Request ID add pannunga (debugging easy-aa irukum)
+Production-la stack traces hide pannunga
+Timestamp include pannunga
+Proper status codes use pannunga
+Error logging implement pannunga (Sentry, CloudWatch)
+
+Error Response Structure:
+json{
+    "error": "Error Type",
+    "detail": "Detailed message",
+    "status_code": 400,
+    "timestamp": "2025-01-06T10:30:00",
+    "path": "/api/users/123",
+    "request_id": "uuid-here"
+}
+
+Q19: Explain GraphQL integration with FastAPI using Strawberry.
+Answer (English):
+pythonimport strawberry
+from strawberry.fastapi import GraphQLRouter
+from typing import List, Optional
+
+# Define GraphQL types
+@strawberry.type
+class User:
+    id: int
+    name: str
+    email: str
+    age: int
+
+@strawberry.type
+class Post:
+    id: int
+    title: str
+    content: str
+    author_id: int
+
+# Queries
+@strawberry.type
+class Query:
+    @strawberry.field
+    def user(self, id: int) -> Optional[User]:
+        # Fetch from database
+        return User(id=id, name="John", email="john@example.com", age=25)
+    
+    @strawberry.field
+    def users(self) -> List[User]:
+        return [
+            User(id=1, name="John", email="john@example.com", age=25),
+            User(id=2, name="Jane", email="jane@example.com", age=30),
+        ]
+    
+    @strawberry.field
+    def posts(self, author_id: Optional[int] = None) -> List[Post]:
+        posts = [
+            Post(id=1, title="First Post", content="Content 1", author_id=1),
+            Post(id=2, title="Second Post", content="Content 2", author_id=2),
+        ]
+        if author_id:
+            posts = [p for p in posts if p.author_id == author_id]
+        return posts
+
+# Mutations
+@strawberry.type
+class Mutation:
+    @strawberry.mutation
+    def create_user(self, name: str, email: str, age: int) -> User:
+        # Save to database
+        return User(id=3, name=name, email=email, age=age)
+    
+    @strawberry.mutation
+    def update_user(self, id: int, name: Optional[str] = None) -> User:
+        # Update in database
+        return User(id=id, name=name or "Updated", email="updated@example.com", age=25)
+
+# Create schema
+schema = strawberry.Schema(query=Query, mutation=Mutation)
+
+# Add GraphQL router to FastAPI
+app = FastAPI()
+graphql_app = GraphQLRouter(schema)
+app.include_router(graphql_app, prefix="/graphql")
+
+# Example queries:
+# query {
+#   users {
+#     id
+#     name
+#     email
+#   }
+# }
+#
+# mutation {
+#   createUser(name: "Alice", email: "alice@example.com", age: 28) {
+#     id
+#     name
+#   }
+# }
+Explanation (Tanglish):
+GraphQL - idhu alternative to REST API. Client-ku avanga vendiyadha mattum request pannalam, unnecessary data varadhu.
+GraphQL vs REST:
+REST:
+
+Multiple endpoints: /users, /posts, /comments
+Over-fetching: Extra data varum
+Under-fetching: Multiple requests venumaa irukum
+
+GraphQL:
+
+Single endpoint: /graphql
+Exact data mattum request pannalam
+One request-la related data ellam fetch pannalam
+
+Key Concepts:
+1. Types:
+
+Data structure define panradhu
+@strawberry.type decorator use pannunga
+Python type hints use pannunga
+
+2. Queries:
+
+Data fetch panradhu (like GET in REST)
+@strawberry.field decorator
+Parameters pass pannalam
+
+3. Mutations:
+
+Data modify panradhu (like POST/PUT/DELETE)
+@strawberry.mutation decorator
+Create, Update, Delete operations
+
+4. Schema:
+
+Query & Mutation combine pannunga
+Complete API structure define pannum
+
+Advantages:
+
+Flexible queries
+No over-fetching/under-fetching
+Strong typing
+Auto-generated documentation (GraphiQL UI)
+Real-time subscriptions (WebSocket based)
+
+When to use:
+
+Complex data relationships
+Mobile apps (bandwidth save pannum)
+Multiple frontends (React, React Native, etc.)
+Rapid development
+
+When NOT to use:
+
+Simple CRUD APIs (REST is better)
+File uploads (REST is easier)
+Caching (REST caching is simpler)
+
+
+Q20: How do you implement database transactions in FastAPI?
+Answer (English):
+pythonfrom sqlalchemy.orm import Session
+from fastapi import Depends, HTTPException
+from contextlib import contextmanager
+
+# Method 1: Basic transaction with try-except
+@app.post("/transfer")
+def transfer_money(
+    from_account: int,
+    to_account: int,
+    amount: float,
+    db: Session = Depends(get_db)
+):
+    try:
+        # Deduct from sender
+        sender = db.query(Account).filter(Account.id == from_account).first()
+        if sender.balance < amount:
+            raise HTTPException(status_code=400, detail="Insufficient balance")
+        sender.balance -= amount
+        
+        # Add to receiver
+        receiver = db.query(Account).filter(Account.id == to_account).first()
+        receiver.balance += amount
+        
+        # Create transaction record
+        transaction = Transaction(
+            from_account=from_account,
+            to_account=to_account,
+            amount=amount
+        )
+        db.add(transaction)
+        
+        # Commit all changes
+        db.commit()
+        db.refresh(sender)
+        db.refresh(receiver)
+        
+        return {"message": "Transfer successful"}
+    
+    except Exception as e:
+        db.rollback()  # Rollback on error
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Method 2: Context manager for transactions
+@contextmanager
+def transaction_scope(db: Session):
+    try:
+        yield db
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+@app.post("/create-order")
+def create_order(order_data: OrderCreate):
+    db = SessionLocal()
+    with transaction_scope(db):
+        # Create order
+        order = Order(user_id=order_data.user_id, total=0)
+        db.add(order)
+        db.flush()  # Get order ID
+        
+        total = 0
+        # Create order items
+        for item in order_data.items:
+            order_item = OrderItem(
+                order_id=order.id,
+                product_id=item.product_id,
+                quantity=item.quantity,
+                price=item.price
+            )
+            db.add(order_item)
+            total += item.price * item.quantity
+            
+            # Update inventory
+            product = db.query(Product).filter(Product.id == item.product_id).first()
+            product.stock -= item.quantity
+        
+        order.total = total
+    
+    return {"order_id": order.id}
+
+# Method 3: Nested transactions (Savepoints)
+@app.post("/complex-operation")
+def complex_operation(db: Session = Depends(get_db)):
+    try:
+        # Main transaction
+        user = User(name="John")
+        db.add(user)
+        db.flush()
+        
+        # Savepoint 1
+        db.begin_nested()
+        try:
+            profile = Profile(user_id=user.id, bio="Test bio")
+            db.add(profile)
+            db.flush()
+        except Exception:
+            db.rollback()  # Rollback to savepoint
+            # Continue with main transaction
+        
+        # Savepoint 2
+        db.begin_nested()
+        try:
+            settings = Settings(user_id=user.id)
+            db.add(settings)
+            db.flush()
+        except Exception:
+            db.rollback()  # Rollback to savepoint
+        
+        db.commit()  # Commit main transaction
+        
+    except Exception:
+        db.rollback()  # Rollback everything
+        raise
+
+# Method 4: Read-only transactions
+@app.get("/reports")
+def get_reports(db: Session = Depends(get_db)):
+    # For heavy read operations
+    db.execute("SET TRANSACTION READ ONLY")
+    
+    users_count = db.query(User).count()
+    orders_count = db.query(Order).count()
+    revenue = db.query(func.sum(Order.total)).scalar()
+    
+    return {
+        "users": users_count,
+        "orders": orders_count,
+        "revenue": revenue
+    }
+Explanation (Tanglish):
+Database transactions - multiple operations-ah single unit-aa execute panradhu. Ellaam success aanaalum commit, edhavathu fail aanaalum ellathayum rollback.
+ACID Properties:
+
+Atomicity: All or nothing (ellaam success or ellaam fail)
+Consistency: Data valid state-la irukum
+Isolation: Concurrent transactions interfere panna maatanga
+Durability: Committed data permanent-aa save aagidum
+
+Transaction Methods:
+1. Basic try-except:
+
+Simple & straightforward
+commit() - changes save panradhu
+rollback() - changes undo panradhu
+Exception-la automatic-aa rollback
+
+2. Context Manager:
+
+Clean code
+Automatic commit/rollback
+Resource management proper-aa irukum
+Recommended approach
+
+3. Savepoints:
+
+Nested transactions
+Partial rollback possible
+Complex operations-ku useful
+Example: User create success, but profile create fail - user-ah keep pannalam
+
+4. Read-only:
+
+Heavy reports-ku
+Performance better
+Accidental modifications prevent pannum
+
+Best Practices:
+
+Transactions short-aa vekanum (locks create aagidum)
+Heavy operations-ah transaction veliya vekanum
+Network calls transaction-kulla panna kudaadhu
+Proper exception handling must
+Connection pooling use pannunga
+Deadlocks handle pannunga
+
+Common Scenarios:
+
+Money transfer (debit + credit)
+Order creation (order + items + inventory update)
+User registration (user + profile + settings)
+Batch operations
+
+
+Q21-30: Quick Advanced QuestionsOrchestrated advanced technical questions spanning performance optimization and async/await concepts.Let me continue with questions 21-30 covering more advanced topics concisely.Q21: What is dependency injection with yields in FastAPI?
+Answer: Dependencies with yield allow setup and teardown code.
+pythondef get_db():
+    db = SessionLocal()
+    try:
+        yield db  # Code before yield runs before request
+    finally:
+        db.close()  # Code after yield runs after response
+Explanation (Tanglish): yield use pannumbodhu, yield-kku munnadi code request start aagumbodhu run aagidum, yield aprm finally code response send pannathukku aprm run aagidum. Database connection open & close panna perfect.
+
+Q22: How do you handle multiple databases in FastAPI?
+Answer:
+python# databases.py
+engine1 = create_engine("postgresql://db1")
+engine2 = create_engine("mysql://db2")
+
+def get_db1():
+    db = SessionLocal1()
+    try:
+        yield db
+    finally:
+        db.close()
+
+def get_db2():
+    db = SessionLocal2()
+    try:
+        yield db
+    finally:
+        db.close()
+
+# routes.py
+@app.get("/users")
+def get_users(db1: Session = Depends(get_db1), db2: Session = Depends(get_db2)):
+    users_pg = db1.query(User).all()
+    orders_mysql = db2.query(Order).all()
+    return {"users": users_pg, "orders": orders_mysql}
+Explanation (Tanglish): Different databases-ku different engines create pannunga. Separate dependency functions ezhudhunga. Route-la rendu dependencies use pannunga. Multi-tenant applications-ku, microservices-ku useful.
+
+Q23: What is Background Task vs Celery? When to use what?
+Answer:
+Background Tasks: Simple, in-process, same server
+
+Email sending
+Light processing
+No external dependencies
+
+Celery: Distributed, separate workers, heavy tasks
+
+Video processing
+Large reports
+Scheduled tasks
+Retry mechanism needed
+
+Explanation (Tanglish): Background tasks simple operations-ku - same server-layae run aagidum. Celery heavy operations-ku - separate workers, Redis/RabbitMQ venumaa irukum. Celery-la retry, scheduling, monitoring ellam built-in. Simple tasks-ku background tasks pothumaa irukum, complex tasks-ku Celery use pannunga.
+
+Q24: How do you implement Server-Sent Events (SSE)?
+Answer:
+pythonfrom sse_starlette.sse import EventSourceResponse
+
+@app.get("/stream")
+async def stream():
+    async def event_generator():
+        for i in range(10):
+            yield {"data": f"Message {i}"}
+            await asyncio.sleep(1)
+    
+    return EventSourceResponse(event_generator())
+Explanation (Tanglish): SSE - server irundhu client-ku continuous-aa data send panradhu. WebSocket mari, but one-way mattum (server to client). Real-time notifications, live updates-ku useful. Implementation easy, WebSocket-vida simple.
+
+Q25: What is response model and response_model_exclude?
+Answer:
+pythonclass User(BaseModel):
+    username: str
+    email: str
+    password: str
+
+@app.post("/users", response_model=User, response_model_exclude={"password"})
+def create_user(user: User):
+    return user  # Password excluded from response
+Explanation (Tanglish): response_model - response format specify panradhu. response_model_exclude - specific fields hide panradhu. Password, sensitive data-va response-la include panna kudaadhu. Security-ku romba important.
+
+Q26: How do you implement API Key authentication?
+Answer:
+pythonfrom fastapi.security import APIKeyHeader
+
+API_KEY = "your-secret-key"
+api_key_header = APIKeyHeader(name="X-API-Key")
+
+def verify_api_key(api_key: str = Depends(api_key_header)):
+    if api_key != API_KEY:
+        raise HTTPException(status_code=403, detail="Invalid API Key")
+    return api_key
+
+@app.get("/protected")
+def protected_route(api_key: str = Depends(verify_api_key)):
+    return {"message": "Access granted"}
+Explanation (Tanglish): API Key - simple authentication method. Header-la key anuppunga. Database-la store panni validate pannunga. Rate limiting-oda combine pannunga. Third-party integrations-ku useful. JWT-vida simple, but less secure.
+
+Q27: What is HTTPException vs custom exception?
+Answer:
+HTTPException - built-in, standard HTTP errors (400, 404, 500)
+Custom Exception - business logic errors, custom format
+Use HTTPException for:
+
+Validation errors
+Authentication errors
+Not found errors
+
+Use Custom Exception for:
+
+Business rule violations
+Custom error codes
+Complex error objects
+
+Explanation (Tanglish): HTTPException standard HTTP errors-ku use pannunga. Custom exceptions business-specific errors-ku. Example: "InsufficientBalanceException", "OrderAlreadyShippedException" - idhu business logic errors, custom exception create pannunga.
+
+Q28: How do you implement request/response logging?
+Answer:
+pythonimport logging
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    logger.info(f"Request: {request.method} {request.url}")
+    
+    response = await call_next(request)
+    
+    logger.info(f"Response: {response.status_code}")
+    return response
+Explanation (Tanglish): Middleware use panni ellaa requests-um log pannunga. Request method, URL, status code, response time ellam log pannunga. Production-la monitoring-ku must. ELK stack (Elasticsearch, Logstash, Kibana) integrate pannalam.
+
+Q29: What is schema_extra in Pydantic Config?
+Answer:
+pythonclass User(BaseModel):
+    name: str
+    email: str
+    
+    class Config:
+        schema_extra = {
+            "example": {
+                "name": "John Doe",
+                "email": "john@example.com"
+            }
+        }
+Explanation (Tanglish): schema_extra - Swagger UI-la example data show pannum. Users-ku helpful-aa irukum, API test panna easy. Multiple examples kudukalam. Documentation quality improve aagidum.
+
+Q30: How do you handle file uploads with validation?
+Answer:
+pythonfrom fastapi import UploadFile, File, HTTPException
+
+ALLOWED_TYPES = ["image/jpeg", "image/png", "application/pdf"]
+MAX_SIZE = 5 * 1024 * 1024  # 5MB
+
+@app.post("/upload")
+async def upload(file: UploadFile = File(...)):
+    # Validate type
+    if file.content_type not in ALLOWED_TYPES:
+        raise HTTPException(400, "Invalid file type")
+    
+    # Validate size
+    contents = await file.read()
+    if len(contents) > MAX_SIZE:
+        raise HTTPException(400, "File too large")
+    
+    # Save file
+    with open(f"uploads/{file.filename}", "wb") as f:
+        f.write(contents)
+    
+    return {"filename": file.filename}
+Explanation (Tanglish): File upload-la validation must: file type check pannunga, size limit set pannunga, malicious files scan pannunga. Production-la cloud storage use pannunga. Virus scanning add pannunga important files-ku.
+
+Section 3: Performance Optimization (Questions 31-45)
+Q31: How do you implement caching in FastAPI?
+Answer (English):
+pythonfrom fastapi_cache import FastAPICache
+from fastapi_cache.backends.redis import RedisBackend
+from fastapi_cache.decorator import cache
+from redis import asyncio as aioredis
+
+# Initialize cache
+@app.on_event("startup")
+async def startup():
+    redis = aioredis.from_url("redis://localhost")
+    FastAPICache.init(RedisBackend(redis), prefix="fastapi-cache")
+
+# Cache endpoint
+@app.get("/users/{user_id}")
+@cache(expire=60)  # Cache for 60 seconds
+async def get_user(user_id: int):
+    # Expensive database query
+    user = await fetch_user_from_db(user_id)
+    return user
+
+# Cache with custom key
+@app.get("/products")
+@cache(expire=300, key_builder=lambda *args, **kwargs: f"products:{kwargs.get('category')}")
+async def get_products(category: str = None):
+    return await fetch_products(category)
+
+# Manual cache management
+from fastapi_cache import caches
+
+@app.post("/users")
+async def create_user(user: UserCreate):
+    new_user = await save_user(user)
+    # Invalidate cache
+    await caches.get('default').clear(namespace="users")
+    return new_user
+
+# Response caching with ETags
+from fastapi import Response
+
+@app.get("/data")
+async def get_data(response: Response):
+    data = expensive_computation()
+    etag = generate_etag(data)
+    response.headers["ETag"] = etag
+    response.headers["Cache-Control"] = "max-age=3600"
+    return data
+Explanation (Tanglish):
+Caching - repeated requests-ku same response send panradhu, database hit panna venaam.
+Caching Strategies:
+1. Redis Cache:
+
+Distributed caching (multiple servers)
+Fast response
+TTL (Time To Live) set pannalam
+Most common approach
+
+2. In-Memory Cache:
+
+Single server
+Very fast
+Limited storage
+Development-ku use pannalam
+
+3. Response Cache (ETags):
+
+Browser cache
+Bandwidth save pannum
+Cache-Control headers use pannunga
+
+When to Cache:
+
+Expensive database queries
+Complex computations
+External API calls
+Static content
+Report generation
+
+When NOT to Cache:
+
+User-specific data (unless keyed by user)
+Real-time data (stock prices, live scores)
+Frequently changing data
+Sensitive data
+
+Cache Invalidation:
+
+Time-based (TTL)
+Event-based (data updated aanaa clear pannunga)
+Manual (admin actions)
+
+Best Practices:
+
+Short TTL for changing data
+Long TTL for static data
+Cache key proper-aa design pannunga
+Monitor cache hit ratio
+Implement cache warming (preload important data)
+Handle cache failures gracefully
+
+Performance Impact:
+
+10-100x faster responses
+Reduced database load
+Lower server costs
+Better user experience
+
+
+Q32: How do you optimize database queries with eager loading?
+Answer (English):
+pythonfrom sqlalchemy.orm import joinedload, selectinload, subqueryload
+
+# N+1 Query Problem (BAD)
+@app.get("/users")
+def get_users_bad(db: Session = Depends(get_db)):
+    users = db.query(User).all()
+    result = []
+    for user in users:  # N+1: 1 query + N queries for posts
+        result.append({
+            "user": user,
+            "posts": user.posts  # Separate query for each user
+        })
+    return result
+
+# Solution 1: Joined Load (Single Query)
+@app.get("/users/optimized1")
+def get_users_joined(db: Session = Depends(get_db)):
+    users = db.query(User).options(
+        joinedload(User.posts)
+    ).all()
+    return users
+
+# Solution 2: Select In Load (Two Queries)
+@app.get("/users/optimized2")
+def get_users_selectin(db: Session = Depends(get_db)):
+    users = db.query(User).options(
+        selectinload(User.posts)
+    ).all()
+    return users
+
+# Multiple relationships
+@app.get("/users/with-all")
+def get_users_with_all(db: Session = Depends(get_db)):
+    users = db.query(User).options(
+        joinedload(User.posts).joinedload(Post.comments),
+        joinedload(User.profile),
+        selectinload(User.orders)
+    ).all()
+    return users
+
+# Pagination with eager loading
+@app.get("/users/paginated")
+def get_users_paginated(
+    skip: int = 0,
+    limit: int = 10,
+    db: Session = Depends(get_db)
+):
+    users = db.query(User).options(
+        selectinload(User.posts)
+    ).offset(skip).limit(limit).all()
+    return users
+
+# Lazy loading control
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True)
+    posts = relationship("Post", lazy="select")  # Default lazy
+    # lazy options: 'select', 'joined', 'subquery', 'selectin', 'dynamic'
+```
+
+**Explanation (Tanglish):**
+N+1 problem - oru query users fetch panna, aprom each user-kku separate query posts fetch panna. 100 users-na 101 queries! Idhu romba slow.
+
+**Eager Loading Solutions:**
+
+**1. joinedload:**
+- Single SQL query with JOIN
+- One-to-one relationships-ku best
+- Large datasets-la memory use jasthi aagidum
+
+**2. selectinload:**
+- Two separate queries
+- One-to-many relationships-ku better
+- Large datasets handle pannalam
+
+**3. subqueryload:**
+- Subquery use pannuradhu
+- Complex scenarios-ku
+
+**Comparison:**
+```
+N+1 (Bad): 101 queries for 100 users
+joinedload: 1 query
+selectinload: 2 queries
+When to use what:
+
+joinedload: One-to-one (User -> Profile)
+selectinload: One-to-many (User -> Posts)
+lazy='dynamic': Filter/pagination needed (large collections)
+
+Performance Tips:
+
+Avoid loading unnecessary relationships
+Use pagination with eager loading
+Monitor query count (SQL logging enable pannunga)
+Index foreign keys properly
+
+Database Impact:
+
+Response time: 1000ms → 50ms
+Database connections: 100 → 2
+Memory usage: Monitor & optimize
+
+
+Q33: How do you implement connection pooling?
+Answer (English):
+pythonfrom sqlalchemy import create_engine
+from sqlalchemy.pool import QueuePool
+
+# Database connection pooling
+engine = create_engine(
+    "postgresql://user:password@localhost/dbname",
+    poolclass=QueuePool,
+    pool_size=20,           # Normal connections
+    max_overflow=10,        # Extra connections when needed
+    pool_timeout=30,        # Wait time for connection
+    pool_recycle=3600,      # Recycle connections after 1 hour
+    pool_pre_ping=True,     # Test connections before use
+    echo_pool=True          # Log pool operations (debug only)
+)
+
+# Redis connection pooling
+import redis
+from redis.connection import ConnectionPool
+
+redis_pool = ConnectionPool(
+    host='localhost',
+    port=6379,
+    db=0,
+    max_connections=50,
+    decode_responses=True
+)
+
+redis_client = redis.Redis(connection_pool=redis_pool)
+
+# HTTP connection pooling
+import httpx
+
+# Reuse HTTP client
+http_client = httpx.AsyncClient(
+    limits=httpx.Limits(
+        max_connections=100,
+        max_keepalive_connections=20
+    ),
+    timeout=30.0
+)
+
+@app.on_event("startup")
+async def startup():
+    global http_client
+    http_client = httpx.AsyncClient()
+
+@app.on_event("shutdown")
+async def shutdown():
+    await http_client.aclose()
+
+@app.get("/external-api")
+async def call_external():
+    response = await http_client.get("https://api.example.com/data")
+    return response.json()
+
+# Monitor pool status
+@app.get("/pool-status")
+def get_pool_status():
+    return {
+        "pool_size": engine.pool.size(),
+        "checked_in": engine.pool.checkedin(),
+        "checked_out": engine.pool.checkedout(),
+        "overflow": engine.pool.overflow()
+    }
+Explanation (Tanglish):
+Connection pooling - database connections reuse panradhu. Every request-ku new connection create panna romba slow. Pool maintain pannunga, connections reuse pannunga.
+Pool Parameters:
+pool_size:
+
+Normal connections count
+Always available connections
+Typical: 20-50
+
+max_overflow:
+
+Extra connections when busy
+Temporary connections
+Total = pool_size + max_overflow
+
+pool_timeout:
+
+Wait time for connection
+No connection available na wait pannum
+Timeout aanaa error throw pannum
+
+pool_recycle:
+
+Connection lifetime
+Stale connections avoid panradhu
+Database timeout-vida kammi vekanum
+
+pool_pre_ping:
+
+Connection valid-aa irukka check pannum
+Broken connections avoid pannum
+Slight overhead but safer
+
+Best Practices:
+
+Pool size = (concurrent requests * average query time) / target response time
+Monitor pool metrics
+Tune based on load
+Different pools for read/write (master/slave)
+Connection leaks check pannunga (close pannitheengala)
+
+Common Issues:
+
+Pool exhaustion (increase pool_size)
+Connection timeouts (tune pool_timeout)
+Stale connections (use pool_recycle)
+Memory leaks (proper cleanup)
+
+Performance Impact:
+
+Connection time: 100ms → 1ms
+Concurrent users: 10 → 1000
+Resource usage: Optimized
+
+
+Q34: How do you implement async database operations?
+Answer (English):
+pythonfrom sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+from sqlalchemy.ext.asyncio import async_sessionmaker
+from databases import Database
+
+# Method 1: SQLAlchemy Async
+DATABASE_URL = "postgresql+asyncpg://user:pass@localhost/db"
+
+async_engine = create_async_engine(DATABASE_URL, echo=True)
+async_session = async_sessionmaker(async_engine, class_=AsyncSession)
+
+async def get_async_db():
+    async with async_session() as session:
+        yield session
+
+@app.get("/users/{user_id}")
+async def get_user_async(user_id: int, db: AsyncSession = Depends(get_async_db)):
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    return user
+
+@app.post("/users")
+async def create_user_async(user: UserCreate, db: AsyncSession = Depends(get_async_db)):
+    new_user = User(**user.dict())
+    db.add(new_user)
+    await db.commit()
+    await db.refresh(new_user)
+    return new_user
+
+# Method 2: Databases library
+database = Database(DATABASE_URL)
+
+@app.on_event("startup")
+async def startup():
+    await database.connect()
+
+@app.on_event("shutdown")
+async def shutdown():
+    await database.disconnect()
+
+@app.get("/users")
+async def get_all_users():
+    query = "SELECT * FROM users"
+    results = await database.fetch_all(query)
+    return results
+
+# Concurrent database operations
+import asyncio
+
+@app.get("/dashboard")
+async def get_dashboard():
+    # Run multiple queries concurrently
+    users_task = database.fetch_all("SELECT COUNT(*) FROM users")
+    orders_task = database.fetch_all("SELECT COUNT(*) FROM orders")
+    revenue_task = database.fetch_all("SELECT SUM(total) FROM orders")
+    
+    users, orders, revenue = await asyncio.gather(
+        users_task,
+        orders_task,
+        revenue_task
+    )
+    
+    return {
+        "users": users[0][0],
+        "orders": orders[0][0],
+        "revenue": revenue[0][0]
+    }
+
+# Transactions with async
+@app.post("/transfer")
+async def transfer_money(transfer: TransferData, db: AsyncSession = Depends(get_async_db)):
+    async with db.begin():  # Automatic commit/rollback
+        # Deduct from sender
+        sender = await db.get(Account, transfer.from_account)
+        sender.balance -= transfer.amount
+        
+        # Add to receiver
+        receiver = await db.get(Account, transfer.to_account)
+        receiver.balance += transfer.amount
+        
+        # Create transaction record
+        txn = Transaction(**transfer.dict())
+        db.add(txn)
+    
+    return {"status": "success"}
+```
+
+**Explanation (Tanglish):**
+Async database - I/O operations wait panna venaam, other requests handle pannalam. Performance romba increase aagidum.
+
+**Sync vs Async:**
+
+**Synchronous (blocking):**
+```
+Request 1: Query (100ms) → Wait → Response
+Request 2: Wait → Query (100ms) → Wait → Response
+Total: 200ms
+```
+
+**Asynchronous (non-blocking):**
+```
+Request 1: Query (100ms) → Response
+Request 2: Query (100ms) → Response (concurrent)
+Total: 100ms
+Key Differences:
+Sync:
+
+def function
+Session
+Blocking I/O
+Simple code
+
+Async:
+
+async def function
+AsyncSession
+Non-blocking I/O
+Better performance
+Slightly complex
+
+When to use Async:
+
+High concurrency needed
+I/O-bound operations (database, external APIs)
+Real-time applications
+Microservices
+
+When NOT to use:
+
+CPU-bound operations (calculations)
+Simple CRUD apps (overkill)
+Sync libraries use pananum
+
+asyncio.gather:
+Multiple operations parallel-aa run pannuradhu. 3 queries 300ms eduthaalum, concurrent-aa 100ms-la complete aagidum.
+Performance Impact:
+
+Requests per second: 100 → 1000
+Response time: 200ms → 50ms
+CPU usage: Efficient
+
+Important:
+
+await keyword must for async operations
+Connection pooling async-layum important
+Error handling proper-aa pannunga
+
+
+Q35: How do you optimize API response time?
+Answer (English):
+python# 1. Database Query Optimization
+from sqlalchemy import Index
+
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True)
+    email = Column(String, index=True)  # Add index
+    created_at = Column(DateTime, index=True)
+    
+    __table_args__ = (
+        Index('idx_email_created', 'email', 'created_at'),  # Composite index
+    )
+
+# 2. Lazy Loading / Pagination
+@app.get("/users")
+def get_users(skip: int = 0, limit: int = 10, db: Session = Depends(get_db)):
+    users = db.query(User).offset(skip).limit(limit).all()
+    return users
+
+# 3. Field Selection (Partial Response)
+from pydantic import BaseModel
+
+class UserBasic(BaseModel):
+    id: int
+    name: str
+    # Exclude heavy fields like bio, profile_image
+
+@app.get("/users", response_model=List[UserBasic])
+def get_users_basic(db: Session = Depends(get_db)):
+    return db.query(User).all()
+
+# 4. Response Compression
+from fastapi.middleware.gzip import GZIPMiddleware
+
+app.add_middleware(GZIPMiddleware, minimum_size=1000)
+
+# 5. CDN for Static Files
+from fastapi.staticfiles import StaticFiles
+
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+# 6. Background Processing
+from fastapi import BackgroundTasks
+
+def send_email(email: str):
+    # Heavy operation
+    time.sleep(5)
+
+@app.post("/register")
+def register(user: UserCreate, background_tasks: BackgroundTasks):
+    # Fast response
+    background_tasks.add_task(send_email, user.email)
+    return {"message": "User registered"}
+
+# 7. Database Connection Pooling (covered in Q33)
+
+# 8. Caching (covered in Q31)
+
+# 9. Async Operations (covered in Q34)
+
+# 10. Profile & Monitor
+import time
+
+@app.middleware("http")
+async def add_process_time(request: Request, call_next):
+    start = time.time()
+    response = await call_next(request)
+    duration = time.time() - start
+    response.headers["X-Process-Time"] = str(duration)
+    
+    # Log slow requests
+    if duration > 1.0:
+        logger.warning(f"Slow request: {request.url} took {duration:.2f}s")
+    
+    return response
+
+# 11. Load Balancing (Nginx config)
+# upstream fastapi {
+#     server app1:8000;
+#     server app2:8000;
+#     server app3:8000;
+# }
+Explanation (Tanglish):
+API response time optimize panna multiple strategies irukku:
+1. Database Optimization:
+
+Indexes add pannunga (WHERE, ORDER BY, JOIN columns-ku)
+Composite indexes for multi-column queries
+Query plan analyze pannunga (EXPLAIN)
+N+1 problem avoid pannunga
+
+2. Pagination:
+
+Large datasets-ah chunks-aa send pannunga
+Limit default value set pannunga
+Cursor-based pagination for large tables
+
+3. Field Selection:
+
+Unnecessary fields exclude pannunga
+Heavy fields (images, large text) separate endpoint-la kudukalam
+GraphQL-style field selection implement pannalam
+
+4. Compression:
+
+GZIP middleware enable pannunga
+1000 bytes-ku mela compress pannunga
+Bandwidth save aagidum, speed increase
+
+5. CDN:
+
+Static files (images, CSS, JS) CDN-la host pannunga
+Geographically close servers
+Caching automatic
+
+6. Background Tasks:
+
+Email, notifications, reports background-la run pannunga
+User wait panna venaam
+Immediate response send pannunga
+
+7-9: Connection pooling, caching, async (separate questions)
+10. Monitoring:
+
+Response time track pannunga
+Slow queries identify pannunga
+APM tools use pannunga (New Relic, DataDog)
+
+11. Load Balancing:
+
+Multiple servers
+Traffic distribute pannunga
+Horizontal scaling
+
+Target Response Times:
+
+Simple GET: < 50ms
+Complex queries: < 200ms
+POST/PUT: < 500ms
+Heavy operations: Background task
+
+Bottleneck Identification:
+
+Database queries (70% of cases)
+External API calls
+Large payload processing
+CPU-intensive operations
+
+
+Q36-45: Quick Performance Questions
+Q36: What is database indexing and when to use?
+Answer: Index - search optimize panradhu. WHERE, JOIN, ORDER BY columns-ku add pannunga. Write speed kammi aagidum, read speed increase.
+Tanglish: Index book-oda index page mari. Pages flip panna venaam, direct-aa page number theriyum. But book ezhudumbodhu index update pannanum, so insert slow aagidum.
+
+Q37: How do you handle large payload responses?
+Answer: Streaming, pagination, compression use pannunga. 1MB-ku mela response streaming-aa send pannunga.
+Tanglish: Large data-va oru time-la anuppadhukku badil, chunks-aa anuppunga. Memory efficient, user-kukkum fast-aa theriyum (progressive loading).
+
+Q38: What is the difference between sync and async endpoints?
+Answer:
+
+Sync (def): Blocking, one at a time
+Async (async def): Non-blocking, concurrent
+
+Tanglish: Sync - oru request complete aanathukku aprm next request. Async - multiple requests parallel-aa handle pannalam. I/O operations-ku (database, API calls) async better.
+
+Q39: How do you implement request timeout?
+Answer:
+pythonimport httpx
+
+client = httpx.AsyncClient(timeout=5.0)  # 5 second timeout
+
+@app.get("/external")
+async def call_external():
+    try:
+        response = await client.get("https://slow-api.com")
+        return response.json()
+    except httpx.TimeoutException:
+        raise HTTPException(504, "Request timeout")
+Tanglish: External API calls-ku timeout set pannanum, illana oru slow API yenna API-yum slow pannidum. Gateway timeout (504) return pannunga.
+
+Q40: What is the purpose of anyio vs asyncio?
+Answer:
+
+asyncio: Standard library, async framework
+anyio: Compatibility layer, works with asyncio & trio
+
+Tanglish: FastAPI internally anyio use pannum. Neenga asyncio use pannina pothumaa. anyio multiple async libraries-kukkum support kudukum.
+
+Q41: How do you optimize JSON serialization?
+Answer:
+python# Use orjson (faster than standard json)
+from fastapi.responses import ORJSONResponse
+
+app = FastAPI(default_response_class=ORJSONResponse)
+
+# Or ujson
+import ujson
+
+@app.get("/data")
+def get_data():
+    data = fetch_large_dataset()
+    return ujson.dumps(data)
+Tanglish: Standard json library slow. orjson or ujson use pannunga - 2-3x faster. Large responses-ku romba difference theriyum.
+
+Q42: What is lazy loading in SQLAlchemy?
+Answer: Relationships-ah request varumbodhu load panradhu. Default behavior. Eager loading opposite.
+Tanglish: User query pannumbodhu posts load panna maattom. user.posts access panna appo mattum query run aagidum. N+1 problem create aagidum, eager loading use pannunga.
+
+Q43: How do you handle concurrent database writes?
+Answer:
+
+Use transactions
+Row-level locking
+Optimistic locking (version field)
+Queue-based writes (Celery)
+
+Tanglish: Rendu users oru data update panna conflict aagidum. Transactions use panni ACID properties ensure pannunga. Version number vachuttu check pannunga (optimistic locking).
+
+Q44: What is the impact of middleware on performance?
+Answer: Each middleware adds overhead. Order matters. Heavy operations avoid pannunga.
+Tanglish: Middleware ellaa requests-kukkum run aagidum. Authentication, logging light-aa irukanum. Heavy operations - avoid pannunga, route-level-la add pannunga.
+
+Q45: How do you implement API response caching in frontend?
+Answer:
+python@app.get("/public-data")
+def get_public_data(response: Response):
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    response.headers["ETag"] = generate_etag(data)
+    return data
+Tanglish: Cache-Control headers use panni browser-la cache enable pannunga. Static data-ku long expiry (1 hour, 1 day), dynamic data-ku short expiry (1 min, 5 min).
+
+Section 4: Async/Await Concepts (Questions 46-60)
+Q46: What is async/await and how does it work?
+Answer (English):
+python# Synchronous (blocking)
+def fetch_data():
+    time.sleep(2)  # Blocks entire thread
+    return "data"
+
+# Asynchronous (non-blocking)
+async def fetch_data_async():
+    await asyncio.sleep(2)  # Releases control
+    return "data"
+
+# Event loop example
+async def main():
+    # Sequential
+    data1 = await fetch_data_async()
+    data2 = await fetch_data_async()
+    # Total: 4 seconds
+    
+    # Concurrent
+    data1, data2 = await asyncio.gather(
+        fetch_data_async(),
+        fetch_data_async()
+    )
+    # Total: 2 seconds (parallel)
+
+# FastAPI automatically handles event loop
+@app.get("/data")
+async def get_data():
+    result = await fetch_from_db()
+    return result
+Explanation (Tanglish):
+Synchronous (Sync):
+
+Step-by-step execute aagidum
+Oru operation complete aanathukku aprm next
+I/O wait pannumbodhu CPU idle-aa irukum
+Simple, but slow for I/O operations
+
+Asynchronous (Async):
+
+Non-blocking execution
+Wait pannumbodhu other work pannalam
+Event loop manage pannum
+I/O-bound tasks-ku perfect
+
+How it works:
+
+async def - function async-nu declare pannum
+await - I/O operation start panni control release pannum
+Event loop - ready aana tasks execute pannum
+Operation complete aanaa callback
+
+Key Terms:
+Coroutine:
+
+async def function
+await use panna venumaa irukum
+Pausable function
+
+Event Loop:
+
+Background thread
+Tasks schedule & execute pannum
+FastAPI automatic-aa handle pannum
+
+Task:
+
+Running coroutine
+Concurrent execution possible
+
+await:
+
+Pause point
+Other tasks run pannalam
+Value return aagidum
+
+When to use:
+
+Database queries
+HTTP requests
+File I/O
+Network operations
+Any blocking I/O
+
+When NOT to use:
+
+CPU-intensive operations (calculations, loops)
+Sync libraries use pananum-na
+Simple apps (added complexity)
+
+Common Mistake:
+python# Wrong - await missing
+async def bad_example():
+    result = fetch_data_async()  # Returns coroutine, not value
+
+# Correct
+async def good_example():
+    result = await fetch_data_async()  # Actually waits & gets value
+
+Q47: What is asyncio.gather() vs asyncio.create_task()?
+Answer (English):
+pythonimport asyncio
+
+# asyncio.gather() - Wait for multiple coroutines
+@app.get("/gather-example")
+async def gather_example():
+    # All tasks execute concurrently
+    results = await asyncio.gather(
+        fetch_user(1),
+        fetch_posts(1),
+        fetch_comments(1)
+    )
+    user, posts, comments = results
+    return {"user": user, "posts": posts, "comments": comments}
+
+# With return_exceptions=True
+@app.get("/gather-safe")
+async def gather_safe():
+    results = await asyncio.gather(
+        fetch_user(1),
+        fetch_posts(1),
+        failing_operation(),
+        return_exceptions=True  # Don't stop on error
+    )
+    # Results may contain exceptions
+    return results
+
+# asyncio.create_task() - Fire and forget or manage manually
+@app.post("/create-task")
+async def create_task_example():
+    # Start task but don't wait
+    task1 = asyncio.create_task(send_email("user@example.com"))
+    task2 = asyncio.create_task(update_analytics())
+    
+    # Do other work
+    user = await save_user_to_db()
+    
+    # Wait for tasks if needed
+    await task1
+    await task2
+    
+    return {"user": user}
+
+# Task management
+@app.get("/manage-tasks")
+async def manage_tasks():
+    # Create tasks
+    task1 = asyncio.create_task(long_operation())
+    task2 = asyncio.create_task(another_operation())
+    
+    # Cancel if needed
+    if some_condition:
+        task1.cancel()
+    
+    # Wait with timeout
+    try:
+        result = await asyncio.wait_for(task2, timeout=5.0)
+    except asyncio.TimeoutError:
+        task2.cancel()
+        return {"error": "Operation timeout"}
+    
+    return {"result": result}
+
+# Real-world example: API aggregation
+@app.get("/dashboard")
+async def get_dashboard():
+    # Fetch from multiple sources concurrently
+    weather, news, stocks = await asyncio.gather(
+        fetch_weather_api(),
+        fetch_news_api(),
+        fetch_stocks_api(),
+        return_exceptions=True
+    )
+    
+    return {
+        "weather": weather if not isinstance(weather, Exception) else None,
+        "news": news if not isinstance(news, Exception) else None,
+        "stocks": stocks if not isinstance(stocks, Exception) else None
+    }
+Explanation (Tanglish):
+asyncio.gather():
+Purpose: Multiple coroutines-ah parallel-aa run pannunga, ellaam complete aanaa results kudukum
+Advantages:
+
+Clean syntax
+All results oru tuple-la
+Order preserved (request order-layae results varum)
+
+Use when:
+
+All tasks complete aaga wait pannanum
+Results ellaam venumaa irukum
+Sequential dependencies illa
+
+Options:
+
+return_exceptions=True: Oru task fail aanaalum continue pannum
+Without it: First error-la stop aagidum
+
+asyncio.create_task():
+Purpose: Task-ah background-la start pannunga, immediate-aa control return aagidum
+Advantages:
+
+Fine control over tasks
+Cancel pannalam
+Progress track pannalam
+
+Use when:
+
+Background operations (fire & forget)
+Task cancel panna venumaa irukum
+Timeout handle pannanum
+Selective waiting
+
+Key Differences:
+Featuregather()create_task()StartAll at onceIndividual controlWaitAutomaticManual (await)ResultsTupleIndividualCancelAll or noneIndividualErrorStops or continuesHandle per task
+Performance Comparison:
+python# Sequential - 6 seconds
+result1 = await task1()  # 2s
+result2 = await task2()  # 2s
+result3 = await task3()  # 2s
+
+# Concurrent with gather - 2 seconds
+results = await asyncio.gather(task1(), task2(), task3())
+
+# With create_task - 2 seconds + control
+t1 = asyncio.create_task(task1())
+t2 = asyncio.create_task(task2())
+t3 = asyncio.create_task(task3())
+results = await asyncio.gather(t1, t2, t3)
+Real Use Cases:
+gather():
+
+Dashboard data aggregation
+Multiple database queries
+Parallel API calls
+Batch operations
+
+create_task():
+
+Background email sending
+Async job processing
+Task timeout handling
+Progressive updates
+
+
+Q48: How do you handle blocking operations in async code?
+Answer (English):
+pythonimport asyncio
+from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
+
+# Problem: Blocking operation in async code
+@app.get("/bad-example")
+async def bad_example():
+    # This blocks the entire event loop!
+    result = heavy_cpu_calculation()  # 10 seconds
+    return result
+
+# Solution 1: run_in_executor with ThreadPool (for I/O-bound)
+@app.get("/solution-thread")
+async def solution_thread():
+    loop = asyncio.get_event_loop()
+    with ThreadPoolExecutor() as pool:
+        result = await loop.run_in_executor(
+            pool,
+            blocking_io_operation  # File read, legacy library call
+        )
+    return result
+
+# Solution 2: run_in_executor with ProcessPool (for CPU-bound)
+@app.get("/solution-process")
+async def solution_process():
+    loop = asyncio.get_event_loop()
+    with ProcessPoolExecutor() as pool:
+        result = await loop.run_in_executor(
+            pool,
+            heavy_cpu_calculation  # Image processing, ML inference
+        )
+    return result
+
+# Solution 3: asyncio.to_thread (Python 3.9+)
+@app.get("/solution-to-thread")
+async def solution_to_thread():
+    result = await asyncio.to_thread(blocking_function)
+    return result
+
+# Real example: Image processing
+from PIL import Image
+
+def process_image_sync(image_path):
+    # CPU-intensive
+    img = Image.open(image_path)
+    img = img.resize((800, 600))
+    img.save("output.jpg")
+    return "processed"
+
+@app.post("/upload-image")
+async def upload_image(file: UploadFile):
+    # Save file
+    with open(f"temp_{file.filename}", "wb") as f:
+        f.write(await file.read())
+    
+    # Process in separate process
+    loop = asyncio.get_event_loop()
+    with ProcessPoolExecutor() as pool:
+        result = await loop.run_in_executor(
+            pool,
+            process_image_sync,
+            f"temp_{file.filename}"
+        )
+    
+    return {"status": result}
+
+# Solution 4: Async library alternatives
+# Instead of: requests (blocking)
+import httpx  # async HTTP
+
+# Instead of: pymongo (blocking)
+from motor.motor_asyncio import AsyncIOMotorClient  # async MongoDB
+
+# Instead of: psycopg2 (blocking)
+import asyncpg  # async PostgreSQL
+
+@app.get("/async-http")
+async def async_http():
+    async with httpx.AsyncClient() as client:
+        response = await client.get("https://api.example.com")
+    return response.json()
+
+# Solution 5: Queue-based processing
+from fastapi import BackgroundTasks
+
+@app.post("/heavy-task")
+async def heavy_task(data: dict, background_tasks: BackgroundTasks):
+    # Return immediately
+    background_tasks.add_task(process_heavy_task, data)
+    return {"status": "processing"}
+
+async def process_heavy_task(data):
+    # This runs in background
+    loop = asyncio.get_event_loop()
+    with ProcessPoolExecutor() as pool:
+        result = await loop.run_in_executor(pool, cpu_intensive_work, data)
+    # Save result to database
+Explanation (Tanglish):
+Problem:
+Async code-la blocking operations use pannina entire event loop block aagidum. Other requests handle panna mudiyaadhu.
+Example:
+python# Bad - blocks everything
+async def bad():
+    time.sleep(10)  # 10 seconds block!
+
+# Good - releases control
+async def good():
+    await asyncio.sleep(10)  # Other tasks run pannalam
+```
+
+**Solutions:**
+
+**1. ThreadPoolExecutor (I/O-bound):**
+- File operations
+- Legacy sync libraries
+- Database (sync drivers)
+- Network calls (sync)
+
+**When to use:** Blocking I/O, waiting for resources
+
+**2. ProcessPoolExecutor (CPU-bound):**
+- Heavy calculations
+- Image/video processing
+- ML model inference
+- Data processing
+
+**When to use:** CPU-intensive tasks, parallel computation
+
+**3. asyncio.to_thread:**
+- Simple wrapper
+- Python 3.9+
+- For simple blocking calls
+
+**4. Async Libraries:**
+- Best solution: Native async support
+- `httpx` instead of `requests`
+- `asyncpg` instead of `psycopg2`
+- `motor` instead of `pymongo`
+
+**5. Background Tasks:**
+- For truly heavy operations
+- Celery for production
+- User doesn't wait
+
+**Thread vs Process:**
+
+**ThreadPoolExecutor:**
+- ✅ Lighter weight
+- ✅ Shared memory
+- ❌ GIL limitation (Python)
+- Use for: I/O-bound
+
+**ProcessPoolExecutor:**
+- ✅ True parallelism
+- ✅ No GIL limitation
+- ❌ Heavier (memory overhead)
+- ❌ No shared memory
+- Use for: CPU-bound
+
+**Best Practices:**
+- Identify blocking operations
+- Profile code (where is blocking?)
+- Use appropriate executor
+- Limit executor pool size
+- Prefer async libraries
+- Monitor performance
+
+**Performance Impact:**
+```
+Blocking in async: 1 request/sec
+Thread pool: 10-50 requests/sec
+Process pool: CPU cores * efficiency
+Full async: 1000+ requests/sec
+
+Q49-60: Quick Async Questions
+Q49: What is the difference between await and normal function call?
+Answer:
+pythonresult = async_func()  # Returns coroutine object (not executed)
+result = await async_func()  # Actually executes and waits for result
+Tanglish: await illana function execute aagathu, coroutine object mattum return aagidum. await use panna appo actual execution & result.
+
+Q50: Can you call sync function from async function?
+Answer: Yes, but it blocks. Use run_in_executor() for blocking functions.
+Tanglish: Sync function direct-aa call pannalam, but event loop block aagidum. run_in_executor use panni separate thread/process-la run pannunga.
+
+Q51: Can you call async function from sync function?
+Answer:
+python# Use asyncio.run()
+result = asyncio.run(async_function())
+Tanglish: Sync code-la irundhu async call panna asyncio.run() use pannunga. But oru function-layae sync & async mix panna kudaadhu, architecture-a separate-aa maintain pannunga.
+
+Q52: What is asyncio.sleep() vs time.sleep()?
+Answer:
+
+time.sleep(): Blocks entire thread
+asyncio.sleep(): Yields control, other tasks run
+
+Tanglish: time.sleep() - yaarukkum work kodukkaadhu, full block. asyncio.sleep() - naan wait panren, neenga proceed pannunga nu sollidum.
+
+Q53: How do you handle exceptions in async code?
+Answer:
+pythontry:
+    result = await async_operation()
+except SpecificException as e:
+    handle_error(e)
+finally:
+    cleanup()
+
+# With gather
+results = await asyncio.gather(*tasks, return_exceptions=True)
+for result in results:
+    if isinstance(result, Exception):
+        handle_error(result)
+Tanglish: Normal try-except use pannunga. gather-la return_exceptions=True use panna exceptions results-layae varum, app crash aagathu.
+
+Q54: What is async context manager?
+Answer:
+pythonclass AsyncDB:
+    async def __aenter__(self):
+        await self.connect()
+        return self
+    
+    async def __aexit__(self, *args):
+        await self.close()
+
+async with AsyncDB() as db:
+    await db.query()
+Tanglish: Normal context manager mari (with), but async operations-ku. async with use pannunga. Database connections, file operations-ku useful.
+
+Q55: How do you implement async generator?
+Answer:
+pythonasync def async_range(n):
+    for i in range(n):
+        await asyncio.sleep(0.1)
+        yield i
+
+async for num in async_range(10):
+    print(num)
+Tanglish: async def + yield use pannunga. async for loop use panni iterate pannunga. Streaming data, large datasets-ku useful.
+
+Q56: What is asyncio.wait() vs asyncio.gather()?
+Answer:
+
+gather(): Returns results in order, simpler
+wait(): More control (timeout, done/pending sets)
+
+Tanglish: gather() simple, ellaa results ordered-aa kudukum. wait() advanced, done/pending separate-aa track pannalam, timeout control.
+
+Q57: How do you implement async locks?
+Answer:
+pythonlock = asyncio.Lock()
+
+async def critical_section():
+    async with lock:
+        # Only one coroutine at a time
+        await modify_shared_resource()
+Tanglish: Multiple coroutines oru resource access panna race condition aagidum. asyncio.Lock() use panni synchronize pannunga.
+
+Q58: What is uvloop and should you use it?
+Answer: uvloop is faster event loop implementation (2-4x faster than asyncio). Install: pip install uvloop, use in production.
+Tanglish: Default asyncio event loop-kku badil fast implementation. Production-la use pannunga, noticeable performance boost. Just install pannina automatic-aa use aagidum (FastAPI support).
+
+Q59: How do you debug async code?
+Answer:
+python# Enable debug mode
+asyncio.run(main(), debug=True)
+
+# Logging
+logging.basicConfig(level=logging.DEBUG)
+
+# Track running tasks
+tasks = asyncio.all_tasks()
+for task in tasks:
+    print(task.get_name(), task.get_coro())
+Tanglish: Debug mode enable pannunga, warnings kudukum. Logs add pannunga. Running tasks track pannunga. await missing errors, memory leaks identify pannalam.
+
+Q60: What are common async mistakes?
+Answer:
+
+Forgetting await
+Blocking operations in async code
+Not using async libraries
+Too many concurrent tasks (resource exhaustion)
+Not handling exceptions properly
+
+Tanglish:
+
+await miss panniduradhu - coroutine object return aagidum, execute aagathu
+time.sleep() use panradhu - event loop block aagidum
+requests use panradhu - async library illa
+10,000 tasks parallel-aa create panradhu - memory/connection exhaustion
+Exception handling illama viduradhu - silent failures
+
+
+Section 5: Database & ORM (Questions 61-75)
+Q61: What is SQLAlchemy Core vs ORM?
+Answer (English):
+python# SQLAlchemy Core (SQL-like)
+from sqlalchemy import select, insert, update, delete
+
+# Insert
+stmt = insert(users_table).values(name="John", email="john@example.com")
+conn.execute(stmt)
+
+# Select
+stmt = select(users_table).where(users_table.c.id == 1)
+result = conn.execute(stmt).fetchone()
+
+# SQLAlchemy ORM (Object-oriented)
+from sqlalchemy.orm import Session
+
+# Insert
+user = User(name="John", email="john@example.com")
+db.add(user)
+db.commit()
+
+# Select
+user = db.query(User).filter(User.id == 1).first()
+
+# Core: Complex queries, raw SQL control
+stmt = select(
+    User.id,
+    func.count(Post.id).label('post_count')
+).select_from(
+    User
+).join(
+    Post
+).group_by(User.id)
+
+# ORM: Relationships, easier
+user = db.query(User).options(joinedload(User.posts)).first()
+posts = user.posts  # Automatic relationship loading
+Explanation (Tanglish):
+SQLAlchemy Core:
+Advantages:
+
+SQL-ku romba close
+Performance optimized
+Fine control over queries
+Complex queries easy
+Lightweight
+
+Disadvantages:
+
+More code
+Manual mapping
+No relationships
+
+Use when:
+
+Complex analytical queries
+Performance critical
+Bulk operations
+Raw SQL familiar
+
+SQLAlchemy ORM:
+Advantages:
+
+Object-oriented
+Relationships automatic
+Less code
+Pythonic
+Data validation
+
+Disadvantages:
+
+Slight overhead
+Learning curve
+Complex queries difficult sometimes
+
+Use when:
+
+CRUD operations
+Relationships important
+Rapid development
+Data modeling
+
+Which to choose?
+
+Most apps: ORM (95% cases)
+Analytics/Reports: Core
+Hybrid: Both together possible
+
+
+Q62: How do you handle database migrations with Alembic?
+Answer (English):
+bash# Install Alembic
+pip install alembic
+
+# Initialize
+alembic init alembic
+
+# Create migration
+alembic revision --autogenerate -m "Add users table"
+
+# Apply migration
+alembic upgrade head
+
+# Rollback
+alembic downgrade -1
+
+# Check current version
+alembic current
+
+# View history
+alembic history
+python# alembic/env.py configuration
+from models import Base
+
+target_metadata = Base.metadata
+
+# Migration file example
+def upgrade():
+    op.create_table(
+        'users',
+        sa.Column('id', sa.Integer(), primary_key=True),
+        sa.Column('email', sa.String(100), nullable=False),
+        sa.Column('created_at', sa.DateTime(), nullable=False)
+    )
+    op.create_index('idx_email', 'users', ['email'])
+
+def downgrade():
+    op.drop_index('idx_email', 'users')
+    op.drop_table('users')
+
+# Add column migration
+def upgrade():
+    op.add_column('users', sa.Column('phone', sa.String(20)))
+
+# Rename column
+def upgrade():
+    op.alter_column('users', 'name', new_column_name='full_name')
+
+# Data migration
+def upgrade():
+    conn = op.get_bind()
+    conn.execute("UPDATE users SET status='active' WHERE status IS NULL")
+Explanation (Tanglish):
+Alembic: Database schema changes-ah version control panradhu. Git mari, but database-ku.
+Key Commands:
+init: Project setup
+revision --autogenerate:
+
+Models pathi changes detect pannum
+Migration file auto-generate pannum
+Manual-aa verify pannanum (100% accurate illa)
+
+upgrade head:
+
+Latest migration apply pannum
+Production deploy panna run pannunga
+
+downgrade:
+
+Previous version-ku rollback
+Mistakes fix panna useful
+
+Migration File Structure:
+pythonrevision = '1234abc'  # Unique ID
+down_revision = '5678def'  # Parent migration
+branch_labels = None
+depends_on = None
+
+def upgrade():
+    # Forward changes
+    pass
+
+def downgrade():
+    # Reverse changes
+    pass
+Best Practices:
+
+Review auto-generated:
+
+Alembic miss pannalam (renames, data changes)
+Manual-aa verify pannunga
+
+
+One change per migration:
+
+Easy to track
+Easy to rollback
+
+
+Test migrations:
+
+Upgrade & downgrade test pannunga
+Data loss check pannunga
+
+
+Backup before migration:
+
+Production-la mandatory
+Rollback fast-aa pannalam
+
+
+Data migrations separate:
+
+Schema changes & data changes separate file-la
+
+
+
+Common Issues:
+Problem: Auto-detect failure
+Solution: Manual migration ezhudhunga
+Problem: Production data loss
+Solution: Write safe migrations
+python# Bad - drops column with data
+op.drop_column('users', 'old_field')
+
+# Good - multi-step migration
+# 1. Add new column
+# 2. Copy data
+# 3. Drop old column (next release)
+Deployment Workflow:
+
+Create migration locally
+Test on staging
+Review migration file
+Backup production database
+Run migration
+Verify data integrity
+
+
+Q63: How do you implement soft delete?
+Answer (English):
+pythonfrom sqlalchemy import Column, Integer, String, Boolean, DateTime
+from datetime import datetime
+
+# Model with soft delete
+class User(Base):
+    __tablename__ = "users"
+    
+    id = Column(Integer, primary_key=True)
+    name = Column(String)
+    email = Column(String)
+    is_deleted = Column(Boolean, default=False)
+    deleted_at = Column(DateTime, nullable=True)
+
+# Soft delete function
+def soft_delete(db: Session, user_id: int):
+    user = db.query(User).filter(User.id == user_id).first()
+    user.is_deleted = True
+    user.deleted_at = datetime.now()
+    db.commit()
+
+# Query only active records
+@app.get("/users")
+def get_users(db: Session = Depends(get_db)):
+    users = db.query(User).filter(User.is_deleted == False).all()
+    return users
+
+# Query including deleted
+@app.get("/users/all")
+def get_all_users(include_deleted: bool = False, db: Session = Depends(get_db)):
+    query = db.query(User)
+    if not include_deleted:
+        query = query.filter(User.is_deleted == False)
+    return query.all()
+
+# Restore deleted user
+@app.post("/users/{user_id}/restore")
+def restore_user(user_id: int, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.id == user_id).first()
+    user.is_deleted = False
+    user.deleted_at = None
+    db.commit()
+    return user
+
+# Hard delete (permanent)
+@app.delete("/users/{user_id}/permanent")
+def permanent_delete(user_id: int, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.id == user_id).first()
+    db.delete(user)
+    db.commit()
+    return {"message": "Permanently deleted"}
+
+# Global query filter (advanced)
+from sqlalchemy.orm import Query
+
+class SoftDeleteQuery(Query):
+    def __new__(cls, *args, **kwargs):
+        if args and hasattr(args[0], '__mapper__'):
+            if hasattr(args[0].__mapper__.class_, 'is_deleted'):
+                return Query(*args, **kwargs).filter_by(is_deleted=False)
+        return Query(*args, **kwargs)
+
+# Use in session
+Session = sessionmaker(bind=engine, query_cls=SoftDeleteQuery)
+
+# Automatically exclude deleted
+users = db.query(User).all()  # Only non-deleted
+Explanation (Tanglish):
+Soft Delete: Database-la irundhu delete panna badil, flag set panradhu. Data permanently delete aagaadhu.
+Why Soft Delete?
+Advantages:
+
+Data recovery possible
+Audit trail maintain pannalam
+Related data preserve aagidum
+Legal/compliance requirements
+Undo functionality
+Historical analysis
+
+Disadvantages:
+
+Storage space jasthi
+Queries complex (filter always)
+Performance impact (index size)
+Unique constraints issues
+
+Implementation Patterns:
+1. Boolean Flag:
+pythonis_deleted = Column(Boolean, default=False)
+
+Simple
+Common approach
+
+2. Timestamp:
+pythondeleted_at = Column(DateTime, nullable=True)
+
+When deleted nu theriyum
+NULL = active, timestamp = deleted
+
+3. Both:
+pythonis_deleted = Column(Boolean, default=False)
+deleted_at = Column(DateTime, nullable=True)
+
+Best practice
+Fast queries (boolean) + audit info (timestamp)
+
+4. Deleted By:
+pythondeleted_by = Column(Integer, ForeignKey('users.id'))
+
+Who deleted nu track pannalam
+
+Querying Best Practices:
+Option 1: Manual filter (every query)
+pythondb.query(User).filter(User.is_deleted == False)
+❌ Repetitive, error-prone
+Option 2: Helper functions
+pythondef get_active_users(db):
+    return db.query(User).filter(User.is_deleted == False)
+✅ Reusable, but manual
+Option 3: Custom Query class
+pythonclass SoftDeleteQuery(Query):
+    # Automatic filter
+✅ Automatic, clean
+Option 4: SQLAlchemy Events
+python@event.listens_for(Session, 'before_flush')
+def receive_before_flush(session, flush_context, instances):
+    # Auto-filter logic
+✅ Most automatic
+Unique Constraints Issue:
+python# Problem: Email must be unique, but deleted users also have emails
+email = Column(String, unique=True)
+
+# Solution 1: Partial index (PostgreSQL)
+Index('idx_email_unique', 'email', unique=True, 
+      postgresql_where=(is_deleted == False))
+
+# Solution 2: Include ID in unique constraint
+UniqueConstraint('email', 'is_deleted')
+
+# Solution 3: Append ID to deleted emails
+# When deleting:
+user.email = f"{user.email}_deleted_{user.id}"
+When to use Soft Delete:
+
+✅ E-commerce (order history)
+✅ User accounts (recovery)
+✅ Financial data (audit)
+✅ Content management
+❌ Log data (use archiving)
+❌ Temporary data
+❌ High-volume data (performance)
+
+
+Q64-75: Quick Database Questions
+Q64: What is N+1 query problem?
+Answer:
+python# Bad - N+1 queries
+users = db.query(User).all()  # 1 query
+for user in users:
+    posts = user.posts  # N queries
+
+# Good - 2 queries total
+users = db.query(User).options(selectinload(User.posts)).all()
+Tanglish: Oru main query, aprom each record-kku extra query. 100 users-na 101 queries! Eager loading use panni fix pannunga.
+
+Q65: How do you handle database connection pool exhaustion?
+Answer: Increase pool size, fix connection leaks, use connection timeouts, monitor pool metrics.
+Tanglish: Pool empty aanaa new requests wait pannum. Pool size increase pannunga (pool_size, max_overflow). Connections proper-aa close pannureengala check pannunga (leaks).
+
+Q66: What is the difference between session.add() and session.merge()?
+Answer:
+
+add(): New object insert, existing object-na error
+merge(): New object-na insert, existing object-na update
+
+Tanglish: add() - new data mattum. Existing ID-oda add panna error. merge() - already irundhaa update, illa-na insert (upsert mari).
+
+Q67: How do you implement database sharding?
+Answer: Horizontal partitioning - data multiple databases-la distribute panradhu. User ID based, geography based.
+Tanglish: Single database-la ellaa data vekkradhukku badil, multiple databases-la distribute pannunga. Example: Users 1-10000 DB1-la, 10001-20000 DB2-la. Very large scale applications-ku.
+
+Q68: What is optimistic locking vs pessimistic locking?
+Answer:
+Optimistic: Version number use panni conflict detect panradhu
+Pessimistic: Row lock panni other access prevent panradhu
+Tanglish:
+Optimistic: Update panna try pannunga, version mismatch-na error. Low contention-ku best.
+Pessimistic: Row lock pannunga, others wait pannum. High contention-ku.
+
+Q69: How do you handle database transactions across multiple tables?
+Answer:
+pythonwith db.begin():
+    # All or nothing
+    db.add(order)
+    db.add(order_items)
+    db.query(Product).update(stock)
+# Auto commit/rollback
+Tanglish: session.begin() use panni transaction start pannunga. Ellaam success-na commit, oru error-naalum rollback. ACID properties ensure aagidum.
+
+Q70: What is lazy='dynamic' in relationships?
+Answer: Returns query object instead of loaded data. Further filtering possible.
+Tanglish:
+python# lazy='select' (default) - immediate load
+user.posts  # List return
+
+# lazy='dynamic' - query return
+user.posts.filter(published=True).count()  # Further query possible
+Large collections-ku useful, but careful - extra queries create aagidum.
+
+Q71: How do you implement full-text search in database?
+Answer:
+python# PostgreSQL
+from sqlalchemy import func
+
+results = db.query(Product).filter(
+    func.to_tsvector('english', Product.description).match('laptop')
+).all()
+Tanglish: Database full-text search use pannunga (PostgreSQL, MySQL). Simple searches-ku pothumaa. Complex searches-ku Elasticsearch use pannunga.
+
+Q72: What is the difference between flush() and commit()?
+Answer:
+
+flush(): SQL execute pannum, but transaction open
+commit(): Transaction close & save pannum
+
+Tanglish: flush() - changes database-ku send pannum but save illa. ID generate aagi reference pannalam. commit() - permanent-aa save pannum.
+
+Q73: How do you implement audit logging for database changes?
+Answer:
+python@event.listens_for(User, 'after_insert')
+def log_insert(mapper, connection, target):
+    log = AuditLog(
+        table='users',
+        action='INSERT',
+        user_id=target.id,
+        timestamp=datetime.now()
+    )
+    connection.execute(audit_logs.insert(), log.__dict__)
+Tanglish: SQLAlchemy events use panni automatic-aa log pannunga. Create, update, delete ellaam track pannunga. Who, when, what changed ellam record pannunga.
+
+Q74: What is database connection leak and how to prevent?
+Answer: Connection close panna marandhaa leak. Always use context managers or finally block.
+Tanglish:
+python# Bad - leak possible
+db = SessionLocal()
+users = db.query(User).all()
+# db.close() miss aanaa leak!
+
+# Good - auto close
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()  # Always execute
+
+Q75: How do you implement read replicas?
+Answer:
+python# Master for writes
+master_engine = create_engine("postgresql://master/db")
+
+# Replica for reads
+replica_engine = create_engine("postgresql://replica/db")
+
+@app.get("/users")
+def get_users():
+    # Read from replica
+    with replica_engine.connect() as conn:
+        users = conn.execute("SELECT * FROM users")
+    return users
+
+@app.post("/users")
+def create_user(user: UserCreate):
+    # Write to master
+    with master_engine.connect() as conn:
+        conn.execute("INSERT INTO users ...")
+    return {"status": "created"}
+Tanglish: Master-slave architecture. Writes master-ku, reads replica-ku. Load distribute aagidum, performance increase. Replication lag handle pannanum (slight delay irukum).
+
+Section 6: Security & Authentication (Questions 76-85)
+Q76: How do you implement JWT refresh tokens?
+Answer (English):
+pythonfrom datetime import datetime, timedelta
+from jose import jwt
+
+SECRET_KEY = "your-secret-key"
+REFRESH_SECRET_KEY = "your-refresh-secret"
+ACCESS_TOKEN_EXPIRE = 15  # 15 minutes
+REFRESH_TOKEN_EXPIRE = 7  # 7 days
+
+def create_tokens(user_id: int):
+    # Access token - short lived
+    access_payload = {
+        "sub": str(user_id),
+        "exp": datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE),
+        "type": "access"
+    }
+    access_token = jwt.encode(access_payload, SECRET_KEY, algorithm="HS256")
+    
+    # Refresh token - long lived
+    refresh_payload = {
+        "sub": str(user_id),
+        "exp": datetime.utcnow() + timedelta(days=REFRESH_TOKEN_EXPIRE),
+        "type": "refresh"
+    }
+    refresh_token = jwt.encode(refresh_payload, REFRESH_SECRET_KEY, algorithm="HS256")
+    
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer"
+    }
+
+@app.post("/login")
+def login(credentials: LoginRequest, db: Session = Depends(get_db)):
+    user = authenticate_user(credentials.username, credentials.password)
+    if not user:
+        raise HTTPException(401, "Invalid credentials")
+    
+    tokens = create_tokens(user.id)
+    
+    # Store refresh token in database
+    refresh_token_record = RefreshToken(
+        user_id=user.id,
+        token=tokens["refresh_token"],
+        expires_at=datetime.utcnow() + timedelta(days=REFRESH_TOKEN_EXPIRE)
+    )
+    db.add(refresh_token_record)
+    db.commit()
+    
+    return tokens
+
+@app.post("/refresh")
+def refresh_access_token(refresh_token: str, db: Session = Depends(get_db)):
+    try:
+        # Verify refresh token
+        payload = jwt.decode(refresh_token, REFRESH_SECRET_KEY, algorithms=["HS256"])
+        
+        if payload.get("type") != "refresh":
+            raise HTTPException(401, "Invalid token type")
+        
+        user_id = int(payload.get("sub"))
+        
+        # Check if token exists in database
+        token_record = db.query(RefreshToken).filter(
+            RefreshToken.token == refresh_token,
+            RefreshToken.user_id == user_id,
+            RefreshToken.expires_at > datetime.utcnow(),
+            RefreshToken.revoked == False
+        ).first()
+        
+        if not token_record:
+            raise HTTPException(401, "Invalid or revoked token")
+        
+        # Generate new access token
+        access_payload = {
+            "sub": str(user_id),
+            "exp": datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE),
+            "type": "access"
+        }
+        new_access_token = jwt.encode(access_payload, SECRET_KEY, algorithm="HS256")
+        
+        return {
+            "access_token": new_access_token,
+            "token_type": "bearer"
+        }
+        
+    except jwt.JWTError:
+        raise HTTPException(401, "Invalid token")
+
+@app.post("/logout")
+def logout(refresh_token: str, db: Session = Depends(get_db)):
+    # Revoke refresh token
+    token_record = db.query(RefreshToken).filter(
+        RefreshToken.token == refresh_token
+    ).first()
+    
+    if token_record:
+        token_record.revoked = True
+        db.commit()
+    
+    return {"message": "Logged out successfully"}
+
+# Cleanup expired tokens (run periodically)
+@app.post("/admin/cleanup-tokens")
+def cleanup_expired_tokens(db: Session = Depends(get_db)):
+    db.query(RefreshToken).filter(
+        RefreshToken.expires_at < datetime.utcnow()
+    ).delete()
+    db.commit()
+    return {"message": "Cleanup completed"}
+```
+
+**Explanation (Tanglish):**
+
+**Why Refresh Tokens?**
+
+**Problem with access tokens alone:**
+- Short expiry (security) → User login often (bad UX)
+- Long expiry (good UX) → Security risk
+
+**Solution: Two tokens**
+
+**Access Token:**
+- Short-lived (15-30 mins)
+- Used for API requests
+- Not stored in database
+- Lightweight
+
+**Refresh Token:**
+- Long-lived (7-30 days)
+- Used only to get new access token
+- Stored in database (can revoke)
+- Heavier security
+
+**Flow:**
+```
+1. Login → Get both tokens
+2. API request → Use access token
+3. Access expired → Use refresh token to get new access
+4. Refresh expired → Login again
+Security Benefits:
+
+Access token compromised → Limited damage (expires soon)
+Refresh token compromised → Can revoke from database
+Logout → Revoke refresh token
+Suspicious activity → Revoke all user's tokens
+
+Storage:
+Access Token:
+
+Frontend memory (variable)
+NOT localStorage (XSS risk)
+
+Refresh Token:
+
+HttpOnly cookie (best)
+Secure localStorage (if needed)
+
+Best Practices:
+
+Different secrets:
+
+Separate keys for access & refresh
+Compromised access ≠ compromised refresh
+
+
+Store refresh tokens in DB:
+
+Can revoke anytime
+Track active sessions
+Implement "logout all devices"
+
+
+Token rotation:
+
+Generate new refresh token on refresh
+Invalidate old one
+Detect token theft
+
+
+Cleanup:
+
+Delete expired tokens
+Periodic job (cron)
+Keep database clean
+
+
+Rate limiting:
+
+Limit refresh endpoint
+Prevent brute force
+
+
+
+Implementation Options:
+Option 1: Database storage (Recommended)
+
+✅ Revocable
+✅ Track sessions
+❌ Extra DB queries
+
+Option 2: JWT only (Stateless)
+
+✅ No database
+✅ Faster
+❌ Cannot revoke
+❌ No session tracking
+
+Common Questions:
+Q: Where to store tokens in frontend?
+A: Access in memory, refresh in HttpOnly cookie
+Q: What if refresh token also expired?
+A: User must login again
+Q: How to implement "Remember me"?
+A: Longer refresh token expiry (30 days instead of 7)
+Q: Token rotation needed?
+A: Yes, for high security apps (banking)
+
+Q77-85: Quick Security Questions
+Q77: How do you prevent SQL injection in FastAPI?
+Answer: Use parameterized queries, ORM, never concatenate user input in queries.
+Tanglish:
+python# Bad - SQL injection risk
+query = f"SELECT * FROM users WHERE id={user_id}"
+
+# Good - parameterized
+db.query(User).filter(User.id == user_id)
+ORM automatic-aa parameterize pannum, safe.
+
+Q78: What is CORS and why is it important?
+Answer: Cross-Origin Resource Sharing - allows/blocks requests from different origins. Security feature.
+Tanglish: Browser security. Frontend localhost:3000 backend localhost:8000 different origins. CORS configure pannala requests block aagidum. Production-la specific origins mattum allow pannunga.
+
+Q79: How do you implement role-based access control (RBAC)?
+Answer:
+pythondef require_role(required_role: str):
+    def decorator(current_user: User = Depends(get_current_user)):
+        if current_user.role != required_role:
+            raise HTTPException(403, "Insufficient permissions")
+        return current_user
+    return decorator
+
+@app.delete("/users/{user_id}")
+def delete_user(user_id: int, admin: User = Depends(require_role("admin"))):
+    # Only admins can access
+    pass
+Tanglish: User roles define pannunga (admin, user, moderator). Dependency use panni role check pannunga. Unauthorized access prevent pannunga.
+
+Q80: What is password hashing and which library to use?
+Answer: Use bcrypt or argon2. Never store plain text passwords.
+Tanglish:
+pythonfrom passlib.context import CryptContext
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+# Hash password
+hashed = pwd_context.hash("mypassword")
+
+# Verify
+pwd_context.verify("mypassword", hashed)  # True
+bcrypt slow-aa irukum (purpose), brute force attacks prevent pannum.
+
+Q81: How do you implement API rate limiting per user?
+Answer:
+pythonfrom slowapi import Limiter
+from slowapi.util import get_remote_address
+
+limiter = Limiter(key_func=lambda: get_current_user().id)
+
+@app.get("/api/data")
+@limiter.limit("10/minute")
+def get_data(current_user: User = Depends(get_current_user)):
+    return {"data": []}
+Tanglish: User ID use panni limit track pannunga. Premium users-ku higher limits kudukalam. Redis use panni distributed rate limiting.
+
+Q82: What is OAuth2 password flow vs authorization code flow?
+Answer:
+Password Flow: Username/password direct-aa backend-ku
+Authorization Code: Third-party login (Google, GitHub)
+Tanglish:
+Password: Your app login page
+Authorization Code: "Login with Google" button
+Production-la authorization code preferred (more secure).
+
+Q83: How do you secure sensitive data in environment variables?
+Answer:
+pythonfrom pydantic import BaseSettings
+
+class Settings(BaseSettings):
+    database_url: str
+    secret_key: str
+    
+    class Config:
+        env_file = ".env"
+
+settings = Settings()
+Tanglish: .env file-la secrets vekanum. Version control-la add panna kudaadhu (.gitignore). Production-la environment variables set pannunga (not .env file).
+
+Q84: What is XSS and how to prevent in API?
+Answer: Cross-Site Scripting - malicious scripts inject panradhu. API-la automatic prevention (returns JSON), but HTML return pannina sanitize pannunga.
+Tanglish: Frontend problem mostly. API JSON return pannina safe. HTML/text return pannina bleach library use panni sanitize pannunga. Script tags, dangerous HTML remove pannunga.
+
+Q85: How do you implement two-factor authentication (2FA)?
+Answer:
+pythonimport pyotp
+
+# Generate secret
+secret = pyotp.random_base32()
+
+# Generate QR code
+totp = pyotp.TOTP(secret)
+qr_code = totp.provisioning_uri(user.email, issuer_name="MyApp")
+
+# Verify OTP
+def verify_otp(secret: str, otp: str) -> bool:
+    totp = pyotp.TOTP(secret)
+    return totp.verify(otp)
+Tanglish: User-ku secret generate pannunga, QR code show pannunga. User Google Authenticator-la scan pannuvanga. Login time OTP verify pannunga. Extra security layer.
+
+Section 7: Testing & Debugging (Questions 86-95)
+Q86: How do you write unit tests for FastAPI endpoints?
+Answer (English):
+pythonfrom fastapi.testclient import TestClient
+import pytest
+
+# conftest.py - Test fixtures
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+@pytest.fixture
+def test_db():
+    # Create test database
+    Base.metadata.create_all(bind=test_engine)
+    db = TestSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=test_engine)
+
+# test_users.py
+def test_create_user(client):
+    response = client.post(
+        "/users/",
+        json={"name": "Test User", "email": "test@example.com"}
+    )
+    assert response.status_code == 200
+    assert response.json()["name"] == "Test User"
+
+def test_get_user(client, test_db):
+    # Setup: Create user
+    user = User(name="John", email="john@example.com")
+    test_db.add(user)
+    test_db.commit()
+    
+    # Test
+    response = client.get(f"/users/{user.id}")
+    assert response.status_code == 200
+    assert response.json()["email"] == "john@example.com"
+
+def test_user_not_found(client):
+    response = client.get("/users/9999")
+    assert response.status_code == 404
+
+def test_validation_error(client):
+    response = client.post(
+        "/users/",
+        json={"name": "Test"}  # Missing email
+    )
+    assert response.status_code == 422
+
+# Test authentication
+def test_protected_endpoint(client):
+    response = client.get("/protected")
+    assert response.status_code == 401  # No token
+
+def test_with_authentication(client):
+    # Login first
+    login_response = client.post(
+        "/login",
+        json={"username": "test", "password": "password"}
+    )
+    token = login_response.json()["access_token"]
+    
+    # Use token
+    response = client.get(
+        "/protected",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+    assert response.status_code == 200
+
+# Parametrized tests
+@pytest.mark.parametrize("name,email,expected", [
+    ("John", "john@example.com", 200),
+    ("", "john@example.com", 422),  # Empty name
+    ("John", "invalid-email", 422),  # Invalid email
+])
+def test_user_validation(client, name, email, expected):
+    response = client.post(
+        "/users/",
+        json={"name": name, "email": email}
+    )
+    assert response.status_code == expected
+
+# Mock external services
+from unittest.mock import patch
+
+def test_external_api(client):
+    with patch('app.services.external_api_call') as mock_api:
+        mock_api.return_value = {"data": "mocked"}
+        
+        response = client.get("/external")
+        assert response.json() == {"data": "mocked"}
+        mock_api.assert_called_once()
+
+# Async tests
+import pytest_asyncio
+
+@pytest.mark.asyncio
+async def test_async_endpoint():
+    async with AsyncClient(app=app, base_url="http://test") as ac:
+        response = await ac.get("/async-endpoint")
+        assert response.status_code == 200
+Explanation (Tanglish):
+TestClient: FastAPI test panna built-in client. Real server run panna venaam.
+Test Structure:
+
+Arrange: Setup data
+Act: Execute test
+Assert: Verify results
+
+Fixtures:
+
+Reusable test setup
+Database, clients, mock data
+@pytest.fixture decorator
+
+Test Types:
+1. Positive Tests:
+
+Valid input, expected success
+Status code 200/201
+Data validation
+
+2. Negative Tests:
+
+Invalid input
+Authentication failures
+Not found errors
+Validation errors
+
+3. Edge Cases:
+
+Empty strings
+Null values
+Large numbers
+Special characters
+
+Best Practices:
+
+Isolate tests:
+
+Each test independent
+No shared state
+Fresh database
+
+
+Test one thing:
+
+Single assertion (ideally)
+Clear purpose
+
+
+Naming:
+
+test_<action>_<scenario>_<expected>
+test_create_user_with_valid_data_returns_200
+
+
+Coverage:
+
+All endpoints
+Success & failure paths
+Edge cases
+
+
+Mock external:
+
+API calls
+Email sending
+Payment gateways
+
+
+
+Running Tests:
+bash# All tests
+pytest
+
+# Specific file
+pytest tests/test_users.py
+
+# Specific test
+pytest tests/test_users.py::test_create_user
+
+# With coverage
+pytest --cov=app tests/
+
+# Verbose
+pytest -v
+Test Coverage Target:
+
+Minimum: 70%
+Good: 80%+
+Excellent: 90%+
+
+
+Q87-95: Quick Testing Questions
+Q87: What is the difference between unit tests and integration tests?
+Answer:
+Unit: Single function/endpoint, mocked dependencies
+Integration: Multiple components, real database
+Tanglish:
+Unit: Oru function mattum test, database mock
+Integration: Full flow test, real database
+Example: Unit - create_user function, Integration - signup API → email sent → database saved
+
+Q88: How do you mock database in tests?
+Answer:
+pythonfrom unittest.mock import MagicMock
+
+def test_get_user():
+    mock_db = MagicMock()
+    mock_db.query().filter().first.return_value = User(id=1, name="Test")
+    
+    result = get_user_service(1, mock_db)
+    assert result.name == "Test"
+Tanglish: MagicMock use panni database mock pannunga. Real database hit pannama test pannalam. Fast-aa run aagidum.
+
+Q89: What is pytest fixture scope?
+Answer:
+
+function: Each test-kku (default)
+class: Class-kku once
+module: File-kku once
+session: All tests-kku once
+
+Tanglish: Database connection ellaa tests-kku once create pannalam (session scope). Slow operations-ku useful.
+
+Q90: How do you test async endpoints?
+Answer:
+python@pytest.mark.asyncio
+async def test_async():
+    async with AsyncClient(app=app) as ac:
+        response = await ac.get("/async-endpoint")
+        assert response.status_code == 200
+Tanglish: pytest-asyncio install pannunga. @pytest.mark.asyncio use pannunga. AsyncClient use panni test pannunga.
+
+Q91: What is test coverage and how to measure?
+Answer:
+bashpytest --cov=app --cov-report=html
+Coverage - code-la ethana percentage test panneenga.
+Tanglish: Coverage report code-la yellaam test panneenga nu sollum. pytest-cov install pannunga. HTML report generate aagidum, browser-la paakalam.
+
+Q92: How do you test file uploads?
+Answer:
+pythondef test_upload():
+    files = {"file": ("test.txt", b"file content", "text/plain")}
+    response = client.post("/upload", files=files)
+    assert response.status_code == 200
+Tanglish: Files dictionary create pannunga - filename, content, content-type. client.post() use panni files pass pannunga.
+
+Q93: What is the difference between mock and patch?
+Answer:
+Mock: Create fake object
+Patch: Replace existing function/object
+Tanglish:
+Mock: New object create
+Patch: Existing function-ah replace (context manager-oda)
+
+Q94: How do you test error handling?
+Answer:
+pythondef test_error_handling():
+    response = client.get("/users/invalid")
+    assert response.status_code == 404
+    assert "not found" in response.json()["detail"].lower()
+Tanglish: Invalid input kuduthuttu error response verify pannunga. Status code & error message check pannunga. Exception throw aagudha test pannunga.
+
+Q95: What is TDD (Test-Driven Development)?
+Answer: Write tests first, then write code to pass tests.
+Tanglish:
+
+Test ezhudhunga (fail aagidum - code illa)
+Minimum code ezhudhi test pass pannunga
+Refactor & optimize
+
+Benefits: Better design, less bugs, confidence. But time jasthi aagum initially.
+
+Section 8: Deployment & Production (Questions 96-105)
+Q96: How do you deploy FastAPI with Docker?
+Answer (English):
+dockerfile# Dockerfile
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install dependencies
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy application
+COPY . .
+
+# Run application
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+yaml# docker-compose.yml
+version: '3.8'
+
+services:
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://user:password@db:5432/dbname
+      - SECRET_KEY=${SECRET_KEY}
+    depends_on:
+      - db
+    restart: always
+  
+  db:
+    image: postgres:15
+    environment:
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=dbname
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+  
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf
+    depends_on:
+      - web
+
+volumes:
+  postgres_data:
+nginx# nginx.conf
+events {
+    worker_connections 1024;
+}
+
+http {
+    upstream fastapi {
+        server web:8000;
+    }
+
+    server {
+        listen 80;
+        
+        location / {
+            proxy_pass http://fastapi;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+        }
+    }
+}
+bash# Build and run
+docker-compose up --build
+
+# Production
+docker-compose -f docker-compose.prod.yml up -d
+
+# View logs
+docker-compose logs -f web
+
+# Scale
+docker-compose up --scale web=3
+Explanation (Tanglish):
+Docker Benefits:
+
+Consistent environment (dev = prod)
+Easy deployment
+Isolation
+Scalability
+
+Dockerfile Best Practices:
+
+Use slim images:
+
+python:3.11-slim lightweight
+Faster build & deploy
+
+
+Layer optimization:
+
+Requirements first (cache reuse)
+Code last (frequent changes)
+
+
+Security:
+
+Non-root user run pannunga
+Update packages
+Scan vulnerabilities
+
+
+
+docker-compose:
+
+Multiple services orchestrate
+Database, Redis, Nginx ellam
+Production mari setup
+
+Nginx:
+
+Reverse proxy
+Load balancing
+SSL termination
+Static files serve
+
+Production Deployment:
+
+Build optimized image
+Push to registry (Docker Hub, AWS ECR)
+Pull in production server
+Run with environment variables
+Setup monitoring
+
+
+Q97-105: Quick Deployment Questions
+Q97: How do you handle environment variables in production?
+Answer: Use secrets management (AWS Secrets Manager, HashiCorp Vault). Never commit .env files.
+Tanglish: Production-la environment variables system-layae set pannunga. Docker secrets, Kubernetes secrets use pannunga. .env file version control-la add panna kudaadhu.
+
+Q98: What is the difference between development and production settings?
+Answer:
+Development: Debug mode, detailed errors, no HTTPS
+Production: Debug off, generic errors, HTTPS, optimized
+Tanglish:
+pythonif settings.environment == "production":
+    debug = False
+    allowed_hosts = ["yourdomain.com"]
+else:
+    debug = True
+    allowed_hosts = ["*"]
+
+Q99: How do you implement health check endpoints?
+Answer:
+python@app.get("/health")
+def health_check():
+    return {"status": "healthy"}
+
+@app.get("/health/detailed")
+def detailed_health():
+    db_ok = check_database()
+    redis_ok = check_redis()
+    return {
+        "status": "healthy" if all([db_ok, redis_ok]) else "unhealthy",
+        "database": "ok" if db_ok else "error",
+        "redis": "ok" if redis_ok else "error"
+    }
+Tanglish: Health check load balancers-ku must. Container restart aanaa check pannum. Database, external services ellam verify pannunga.
+
+Q100: How do you implement logging in production?
+Answer:
+pythonimport logging
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.FileHandler("app.log"),
+        logging.StreamHandler()
+    ]
+)
+
+logger = logging.getLogger(__name__)
+
+@app.get("/users")
+def get_users():
+    logger.info("Fetching users")
+    users = db.query(User).all()
+    logger.info(f"Found {len(users)} users")
+    return users
+Tanglish: Structured logging use pannunga. ELK stack, CloudWatch integrate pannunga. Request ID track pannunga. Error logs priority.
+
+Q101: What is the recommended number of workers for Uvicorn?
+Answer: (2 * CPU cores) + 1
+Tanglish:
+bash# 4 CPU cores = 9 workers
+uvicorn main:app --workers 9
+But load test pannunga, optimal number find pannunga. Too many workers-na memory issue.
+
+Q102: How do you implement graceful shutdown?
+Answer:
+pythonimport signal
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    logger.info("Shutting down...")
+    # Close database connections
+    # Finish pending tasks
+    # Save state
+Tanglish: Active requests complete aaga wait pannunga. New requests reject pannunga. Resources proper-aa cleanup.
+
+Q103: What is the difference between Uvicorn and Gunicorn?
+Answer:
+Uvicorn: ASGI server, async support
+Gunicorn: WSGI server, sync
+For FastAPI: Use Uvicorn with Gunicorn as process manager
+bashgunicorn main:app -w 4 -k uvicorn.workers.UvicornWorker
+Tanglish: Uvicorn async-ku best. Gunicorn process management-ku. Rendu combine panni production-la use pannunga.
+
+Q104: How do you implement zero-downtime deployment?
+Answer: Blue-green deployment or rolling updates.
+Tanglish:
+Blue-Green:
+
+New version (green) deploy
+Test green
+Switch traffic blue → green
+Keep blue as backup
+
+Rolling:
+
+One server update
+Test
+Next server update
+Gradual rollout
+
+Kubernetes automatic-aa handle pannum (rolling updates).
+
+Q105: What monitoring tools should you use?
+Answer:
+
+APM: New Relic, DataDog
+Logs: ELK Stack, CloudWatch
+Metrics: Prometheus + Grafana
+Errors: Sentry
+
+Tanglish:
+
+Response times track
+Error rates monitor
+Database query times
+Memory/CPU usage
+Alert setup (Slack, PagerDuty)
+
+All together use pannunga complete visibility-ku.
+
+Section 9: Real-World Scenarios (Questions 106-120)
+Q106: How would you design a file upload system with progress tracking?
+Answer (English):
+pythonfrom fastapi import UploadFile, WebSocket
+import asyncio
+
+# Upload with chunks
+@app.post("/upload")
+async def upload_file(file: UploadFile):
+    upload_id = str(uuid.uuid4())
+    file_path = f"uploads/{upload_id}_{file.filename}"
+    
+    total_size = 0
+    with open(file_path, "wb") as f:
+        while chunk := await file.read(1024 * 1024):  # 1MB chunks
+            f.write(chunk)
+            total_size += len(chunk)
+            
+            # Update progress in Redis/database
+            await update_progress(upload_id, total_size)
+    
+    return {"upload_id": upload_id, "size": total_size}
+
+# Progress tracking via WebSocket
+@app.websocket("/upload/progress/{upload_id}")
+async def progress_websocket(websocket: WebSocket, upload_id: str):
+    await websocket.accept()
+    
+    while True:
+        progress = await get_progress(upload_id)
+        await websocket.send_json(progress)
+        
+        if progress["status"] == "complete":
+            break
+        
+        await asyncio.sleep(0.5)
+    
+    await websocket.close()
+
+# S3 upload with pre-signed URL
+@app.post("/upload/presigned")
+async def get_presigned_url(filename: str):
+    s3_client = boto3.client('s3')
+    
+    presigned_url = s3_client.generate_presigned_post(
+        Bucket='my-bucket',
+        Key=f'uploads/{filename}',
+        ExpiresIn=3600
+    )
+    
+    return presigned_url
+Tanglish: Large files-ku chunked upload. Progress track panna Redis/WebSocket. Production-la S3 presigned URL use panni direct upload. Server load kammi.
+
+Q107: How would you implement a notification system?
+Answer (English):
+python# In-app notifications
+class Notification(Base):
+    __tablename__ = "notifications"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"))
+    message = Column(String)
+    read = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+@app.get("/notifications")
+def get_notifications(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    notifications = db.query(Notification).filter(
+        Notification.user_id == current_user.id,
+        Notification.read == False
+    ).order_by(Notification.created_at.desc()).all()
+    
+    return notifications
+
+# Real-time with WebSocket
+active_connections = {}
+
+@app.websocket("/ws/notifications/{user_id}")
+async def websocket_notifications(websocket: WebSocket, user_id: int):
+    await websocket.accept()
+    active_connections[user_id] = websocket
+    
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        del active_connections[user_id]
+
+async def send_notification(user_id: int, message: str):
+    # Save to database
+    # ...
+    
+    # Send real-time if user connected
+    if user_id in active_connections:
+        await active_connections[user_id].send_json({
+            "message": message,
+            "timestamp": datetime.now().isoformat()
+        })
+
+# Email notifications (background)
+def send_email_notification(email: str, message: str):
+    # SendGrid, AWS SES, etc.
+    pass
+
+@app.post("/notify")
+async def notify_user(
+    user_id: int,
+    message: str,
+    background_tasks: BackgroundTasks
+):
+    await send_notification(user_id, message)
+    background_tasks.add_task(send_email_notification, user.email, message)
+    return {"status": "sent"}
+Tanglish: Multiple channels - in-app, real-time (WebSocket), email, push. Database-la store pannunga (history). Background tasks email-ku. FCM use panni mobile push.
+
+Q108: How would you implement a search functionality with filters?
+Answer (English):
+pythonfrom typing import Optional
+
+@app.get("/products/search")
+def search_products(
+    query: Optional[str] = None,
+    category: Optional[str] = None,
+    min_price: Optional[float] = None,
+    max_price: Optional[float] = None,
+    sort_by: str = "created_at",
+    sort_order: str = "desc",
+    skip: int = 0,
+    limit: int = 10,
+    db: Session = Depends(get_db)
+):
+    # Build query dynamically
+    products_query = db.query(Product)
+    
+    # Text search
+    if query:
+        products_query = products_query.filter(
+            or_(
+                Product.name.ilike(f"%{query}%"),
+                Product.description.ilike(f"%{query}%")
+            )
+        )
+    
+    # Category filter
+    if category:
+        products_query = products_query.filter(Product.category == category)
+    
+    # Price range
+    if min_price:
+        products_query = products_query.filter(Product.price >= min_price)
+    if max_price:
+        products_query = products_query.filter(Product.price <= max_price)
+    
+    # Sorting
+    if sort_order == "asc":
+        products_query = products_query.order_by(asc(getattr(Product, sort_by)))
+    else:
+        products_query = products_query.order_by(desc(getattr(Product, sort_by)))
+    
+    # Get total count
+    total = products_query.count()
+    
+    # Pagination
+    products = products_query.offset(skip).limit(limit).all()
+    
+    return {
+        "total": total,
+        "items": products,
+        "page": skip // limit + 1,
+        "pages": (total + limit - 1) // limit
+    }
+
+# With Elasticsearch (better for large datasets)
+from elasticsearch import Elasticsearch
+
+es = Elasticsearch(['localhost:9200'])
+
+@app.get("/products/search/advanced")
+async def advanced_search(query: str):
+    result = es.search(
+        index="products",
+        body={
+            "query": {
+                "multi_match": {
+                    "query": query,
+                    "fields": ["name^2", "description", "category"]
+                }
+            },
+            "size": 10
+        }
+    )
+    
+    return result['hits']['hits']
+Tanglish: Query builder pattern use pannunga. Filters optional. PostgreSQL full-text search or Elasticsearch. Large datasets-ku Elasticsearch must. Faceted search implement pannalam (category counts).
+
+Q109-120: Quick Real-World Questions
+Q109: How would you implement pagination for large datasets?
+Answer:
+python# Offset-based (simple)
+skip = (page - 1) * limit
+items = db.query(Model).offset(skip).limit(limit)
+
+# Cursor-based (better performance)
+items = db.query(Model).filter(Model.id > last_id).limit(limit)
+Tanglish: Offset slow aagidum large datasets-ku. Cursor-based use pannunga (last ID based). Infinite scroll-ku perfect.
+
+Q110: How would you implement a shopping cart?
+Answer: Session-based (guest) or database-stored (logged-in users). Redis for fast access.
+Tanglish:
+python# Redis storage
+cart_key = f"cart:{user_id}"
+redis.hset(cart_key, product_id, quantity)
+cart = redis.hgetall(cart_key)
+Guest users-ku session, logged users-ku database. Expiry set pannunga. Checkout time validate (stock, price changes).
+
+Q111: How would you handle large CSV imports?
+Answer: Background task + chunked processing + progress tracking.
+Tanglish:
+pythondef process_csv(file_path, task_id):
+    with open(file_path) as f:
+        reader = csv.DictReader(f)
+        for i, row in enumerate(reader):
+            # Process row
+            if i % 100 == 0:
+                update_progress(task_id, i)
+Celery use panni background. 100 rows-kku progress update. Validation errors log pannunga.
+
+Q112: How would you implement email verification?
+Answer:
+python# Generate token
+token = jwt.encode({"email": email, "exp": expires}, SECRET_KEY)
+
+# Send email
+send_email(email, f"http://api.com/verify?token={token}")
+
+# Verify endpoint
+@app.get("/verify")
+def verify(token: str):
+    payload = jwt.decode(token, SECRET_KEY)
+    # Mark user as verified
+Tanglish: JWT token generate, email link-la send. Token expire time set. Click panna verify. Redis-la token store panni one-time use enforce.
+
+Q113: How would you implement a job queue system?
+Answer: Use Celery with Redis/RabbitMQ as broker.
+Tanglish:
+pythonfrom celery import Celery
+
+celery_app = Celery('tasks', broker='redis://localhost:6379')
+
+@celery_app.task
+def process_video(video_id):
+    # Heavy processing
+    pass
+
+# Trigger from API
+@app.post("/process")
+def trigger_processing(video_id: int):
+    process_video.delay(video_id)
+    return {"status": "queued"}
+Priority queues, retry logic, monitoring ellam built-in.
+
+Q114: How would you implement real-time chat?
+Answer: WebSocket + Redis Pub/Sub (for multiple servers).
+Tanglish:
+python@app.websocket("/chat/{room_id}")
+async def chat(websocket: WebSocket, room_id: str):
+    await websocket.accept()
+    
+    # Subscribe to Redis channel
+    pubsub = redis.pubsub()
+    pubsub.subscribe(f"chat:{room_id}")
+    
+    async for message in pubsub.listen():
+        await websocket.send_json(message)
+Message history database-la store. Redis pub/sub multiple servers-ku.
+
+Q115: How would you implement rate-based pricing?
+Answer: Calculate based on usage, store in database, scheduled billing.
+Tanglish:
+python# Track usage
+@app.post("/api/call")
+def api_call(user: User):
+    redis.incr(f"usage:{user.id}:{date.today()}")
+    # Process request
+
+# Monthly billing (cron job)
+def calculate_bill(user_id):
+    usage = redis.get(f"usage:{user_id}:*")
+    amount = usage * rate
+    create_invoice(user_id, amount)
+Tiers implement (free 100 calls, $10 per 1000 after). Usage dashboard.
+
+Q116: How would you implement multi-language support (i18n)?
+Answer:
+pythonfrom fastapi import Header
+
+translations = {
+    "en": {"welcome": "Welcome"},
+    "ta": {"welcome": "வணக்கம்"}
+}
+
+@app.get("/")
+def home(accept_language: str = Header(default="en")):
+    lang = accept_language.split(",")[0]
+    return {"message": translations.get(lang, translations["en"])["welcome"]}
+Tanglish: Translation files separate-aa maintain. Accept-Language header check. Database-la store (CMS-style). Frontend-la full i18n better.
+
+Q117: How would you implement scheduled tasks?
+Answer: APScheduler or Celery Beat.
+Tanglish:
+pythonfrom apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+scheduler = AsyncIOScheduler()
+
+@scheduler.scheduled_job('cron', hour=0, minute=0)
+def daily_cleanup():
+    # Cleanup tasks
+    pass
+
+scheduler.start()
+Daily reports, cleanup jobs, reminders. Production-la Celery Beat use pannunga.
+
+Q118: How would you implement a referral system?
+Answer:
+pythonclass User(Base):
+    referral_code = Column(String, unique=True)
+    referred_by = Column(Integer, ForeignKey("users.id"))
+
+@app.post("/signup")
+def signup(data: SignupData, referral_code: Optional[str] = None):
+    user = User(**data.dict())
+    user.referral_code = generate_code()
+    
+    if referral_code:
+        referrer = db.query(User).filter(User.referral_code == referral_code).first()
+        if referrer:
+            user.referred_by = referrer.id
+            # Give rewards
+Tanglish: Unique code generate. Signup time check. Rewards kudukanum (credits, discounts). Track conversions.
+
+Q119: How would you implement an admin dashboard API?
+Answer:
+python@app.get("/admin/stats")
+def admin_stats(admin: User = Depends(require_admin)):
+    return {
+        "users": db.query(User).count(),
+        "orders": db.query(Order).count(),
+        "revenue": db.query(func.sum(Order.total)).scalar(),
+        "active_users_today": get_active_users_count()
+    }
+
+@app.get("/admin/users")
+def list_users(
+    search: Optional[str] = None,
+    status: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 20,
+    admin: User = Depends(require_admin)
+):
+    query = db.query(User)
+    if search:
+        query = query.filter(User.email.ilike(f"%{search}%"))
+    if status:
+        query = query.filter(User.status == status)
+    return query.offset(skip).limit(limit).all()
+Tanglish: Separate admin routes. Authentication strict. Stats, user management, content moderation. RBAC implement (super admin, moderator).
+
+Q120: How would you handle API versioning deprecation?
+Answer:
+python# V1 (deprecated)
+@v1_router.get("/users")
+def get_users_v1(response: Response):
+    response.headers["X-API-Deprecation"] = "This version will be removed on 2025-12-31"
+    response.headers["X-API-Deprecation-Link"] = "https://docs.api.com/migration"
+    return {"users": []}
+
+# V2 (current)
+@v2_router.get("/users")
+def get_users_v2():
+    return {"users": [], "total": 0, "page": 1}
+Tanglish: Deprecation headers add. Documentation clear-aa update. 6 months notice kudukanum. Old version parallel-aa run. Sunset date set. Migration guide provide.
+
+🎉 Congratulations! 120 Questions Complete!
+Would you like me to:
+
+Create a quick reference cheat sheet?
+Add more questions on specific topics?
+Create a practice quiz format?
+Add more code examples for any section?
+Create a quick reference cheat sheet12:21Architected comprehensive FastAPI reference guide across multiple domains.The user wants a quick reference cheat sheet for FastAPI. I should create a comprehensive, well-organized cheat sheet that covers all the major topics we discussed in the 120 questions. It should be:
+
+Concise and to the point
+Easy to scan and find information quickly
+Include code snippets
+Cover all major topics
+Both English and Tanglish explanations where helpful
+Well-formatted with clear sections
+
+Let me organize it into logical sections:
+
+Setup & Basics
+Request/Response
+Database
+Authentication
+Performance
+Async
+Testing
+Deployment
+Common Patterns
+
+I'll make it practical and reference-friendly.FastAPI Quick Reference Cheat Sheet
+📦 Setup & Installation
+bash# Install FastAPI
+pip install fastapi uvicorn sqlalchemy pydantic
+
+# Run server
+uvicorn main:app --reload              # Development
+uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4  # Production
+
+# With Gunicorn (production)
+gunicorn main:app -w 4 -k uvicorn.workers.UvicornWorker
+
+🚀 Basic App Structure
+pythonfrom fastapi import FastAPI, Depends, HTTPException
+from pydantic import BaseModel
+
+app = FastAPI(title="My API", version="1.0")
+
+# Model
+class User(BaseModel):
+    name: str
+    email: str
+    age: int = 18  # Default value
+
+# Routes
+@app.get("/")
+def home():
+    return {"message": "Hello World"}
+
+@app.get("/users/{user_id}")
+def get_user(user_id: int):
+    return {"user_id": user_id}
+
+@app.post("/users", status_code=201)
+def create_user(user: User):
+    return user
+
+📝 Request Parameters
+python# Path Parameters
+@app.get("/items/{item_id}")
+def read_item(item_id: int):
+    return {"item_id": item_id}
+
+# Query Parameters
+@app.get("/items/")
+def list_items(skip: int = 0, limit: int = 10):
+    return {"skip": skip, "limit": limit}
+
+# Request Body
+class Item(BaseModel):
+    name: str
+    price: float
+
+@app.post("/items/")
+def create_item(item: Item):
+    return item
+
+# Headers
+from fastapi import Header
+
+@app.get("/items/")
+def read_items(user_agent: str = Header(None)):
+    return {"User-Agent": user_agent}
+
+# Cookies
+from fastapi import Cookie
+
+@app.get("/items/")
+def read_items(session_id: str = Cookie(None)):
+    return {"session_id": session_id}
+
+# File Upload
+from fastapi import File, UploadFile
+
+@app.post("/upload/")
+async def upload_file(file: UploadFile = File(...)):
+    contents = await file.read()
+    return {"filename": file.filename, "size": len(contents)}
+
+✅ Validation with Pydantic
+pythonfrom pydantic import BaseModel, Field, EmailStr, validator
+
+class User(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    email: EmailStr
+    age: int = Field(..., ge=18, le=120)
+    password: str = Field(..., min_length=8)
+    phone: str = Field(None, regex=r'^\+?1?\d{9,15}$')
+    
+    @validator('username')
+    def username_alphanumeric(cls, v):
+        assert v.isalnum(), 'must be alphanumeric'
+        return v
+    
+    class Config:
+        schema_extra = {
+            "example": {
+                "username": "john123",
+                "email": "john@example.com",
+                "age": 25,
+                "password": "SecurePass123"
+            }
+        }
+
+🗄️ Database (SQLAlchemy)
+pythonfrom sqlalchemy import create_engine, Column, Integer, String
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import sessionmaker, Session
+
+# Setup
+DATABASE_URL = "postgresql://user:password@localhost/dbname"
+engine = create_engine(DATABASE_URL)
+SessionLocal = sessionmaker(bind=engine)
+Base = declarative_base()
+
+# Model
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String)
+    email = Column(String, unique=True, index=True)
+
+# Create tables
+Base.metadata.create_all(bind=engine)
+
+# Dependency
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+# CRUD Operations
+@app.post("/users/")
+def create_user(user: UserCreate, db: Session = Depends(get_db)):
+    db_user = User(**user.dict())
+    db.add(db_user)
+    db.commit()
+    db.refresh(db_user)
+    return db_user
+
+@app.get("/users/{user_id}")
+def get_user(user_id: int, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+
+@app.get("/users/")
+def list_users(skip: int = 0, limit: int = 10, db: Session = Depends(get_db)):
+    return db.query(User).offset(skip).limit(limit).all()
+
+@app.put("/users/{user_id}")
+def update_user(user_id: int, user: UserUpdate, db: Session = Depends(get_db)):
+    db_user = db.query(User).filter(User.id == user_id).first()
+    for key, value in user.dict(exclude_unset=True).items():
+        setattr(db_user, key, value)
+    db.commit()
+    return db_user
+
+@app.delete("/users/{user_id}")
+def delete_user(user_id: int, db: Session = Depends(get_db)):
+    db.query(User).filter(User.id == user_id).delete()
+    db.commit()
+    return {"message": "User deleted"}
+
+🔐 Authentication (JWT)
+pythonfrom fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from jose import jwt, JWTError
+from passlib.context import CryptContext
+from datetime import datetime, timedelta
+
+SECRET_KEY = "your-secret-key-here"
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 30
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+
+# Hash password
+def hash_password(password: str):
+    return pwd_context.hash(password)
+
+# Verify password
+def verify_password(plain_password: str, hashed_password: str):
+    return pwd_context.verify(plain_password, hashed_password)
+
+# Create token
+def create_access_token(data: dict):
+    to_encode = data.copy()
+    expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    to_encode.update({"exp": expire})
+    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+
+# Verify token
+def get_current_user(token: str = Depends(oauth2_scheme)):
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id: str = payload.get("sub")
+        if user_id is None:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        return user_id
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+# Login
+@app.post("/token")
+def login(form_data: OAuth2PasswordRequestForm = Depends()):
+    user = authenticate_user(form_data.username, form_data.password)
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    
+    access_token = create_access_token(data={"sub": str(user.id)})
+    return {"access_token": access_token, "token_type": "bearer"}
+
+# Protected route
+@app.get("/users/me")
+def read_users_me(current_user: str = Depends(get_current_user)):
+    return {"user_id": current_user}
+
+⚡ Async Operations
+python# Async endpoint
+@app.get("/users/{user_id}")
+async def get_user(user_id: int):
+    user = await fetch_user_from_db(user_id)
+    return user
+
+# Multiple concurrent operations
+import asyncio
+
+@app.get("/dashboard")
+async def get_dashboard():
+    users, orders, revenue = await asyncio.gather(
+        fetch_users(),
+        fetch_orders(),
+        calculate_revenue()
+    )
+    return {"users": users, "orders": orders, "revenue": revenue}
+
+# Async database (SQLAlchemy)
+from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+async_engine = create_async_engine("postgresql+asyncpg://user:pass@localhost/db")
+async_session = async_sessionmaker(async_engine, class_=AsyncSession)
+
+async def get_async_db():
+    async with async_session() as session:
+        yield session
+
+@app.get("/users")
+async def get_users(db: AsyncSession = Depends(get_async_db)):
+    result = await db.execute(select(User))
+    return result.scalars().all()
+
+🔧 Dependency Injection
+python# Simple dependency
+def common_parameters(q: str = None, skip: int = 0, limit: int = 100):
+    return {"q": q, "skip": skip, "limit": limit}
+
+@app.get("/items/")
+def read_items(commons: dict = Depends(common_parameters)):
+    return commons
+
+# Class-based dependency
+class CommonQueryParams:
+    def __init__(self, q: str = None, skip: int = 0, limit: int = 100):
+        self.q = q
+        self.skip = skip
+        self.limit = limit
+
+@app.get("/items/")
+def read_items(commons: CommonQueryParams = Depends()):
+    return commons
+
+# Dependency with yield (cleanup)
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+# Sub-dependencies
+def verify_token(token: str = Depends(oauth2_scheme)):
+    # Verify token
+    return user_id
+
+def get_current_user(user_id: str = Depends(verify_token), db: Session = Depends(get_db)):
+    return db.query(User).filter(User.id == user_id).first()
+
+@app.get("/protected")
+def protected_route(current_user: User = Depends(get_current_user)):
+    return current_user
+
+🚨 Error Handling
+pythonfrom fastapi import HTTPException
+from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
+
+# Raise HTTP exception
+@app.get("/users/{user_id}")
+def get_user(user_id: int):
+    if user_id not in database:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found",
+            headers={"X-Error": "Custom header"}
+        )
+    return database[user_id]
+
+# Custom exception
+class CustomException(Exception):
+    def __init__(self, name: str):
+        self.name = name
+
+@app.exception_handler(CustomException)
+async def custom_exception_handler(request, exc: CustomException):
+    return JSONResponse(
+        status_code=418,
+        content={"error": exc.name}
+    )
+
+# Validation error handler
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request, exc):
+    return JSONResponse(
+        status_code=422,
+        content={"detail": exc.errors()}
+    )
+
+# Global exception handler
+@app.exception_handler(Exception)
+async def global_exception_handler(request, exc):
+    return JSONResponse(
+        status_code=500,
+        content={"error": "Internal server error"}
+    )
+
+🎯 Middleware
+pythonfrom fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
+import time
+
+# CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Custom middleware
+class TimingMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        start_time = time.time()
+        response = await call_next(request)
+        process_time = time.time() - start_time
+        response.headers["X-Process-Time"] = str(process_time)
+        return response
+
+app.add_middleware(TimingMiddleware)
+
+# Or as decorator
+@app.middleware("http")
+async def add_process_time_header(request, call_next):
+    start_time = time.time()
+    response = await call_next(request)
+    process_time = time.time() - start_time
+    response.headers["X-Process-Time"] = str(process_time)
+    return response
+
+🔄 Background Tasks
+pythonfrom fastapi import BackgroundTasks
+
+def send_email(email: str, message: str):
+    # Send email logic
+    time.sleep(5)
+    print(f"Email sent to {email}")
+
+@app.post("/send-notification/")
+def send_notification(email: str, background_tasks: BackgroundTasks):
+    background_tasks.add_task(send_email, email, "Welcome!")
+    return {"message": "Notification will be sent"}
+
+# Multiple tasks
+@app.post("/register/")
+def register(user: UserCreate, background_tasks: BackgroundTasks):
+    # Save user
+    background_tasks.add_task(send_email, user.email, "Welcome")
+    background_tasks.add_task(log_registration, user.id)
+    background_tasks.add_task(update_analytics)
+    return {"message": "User registered"}
+
+📊 Response Models
+pythonfrom typing import List
+
+class UserOut(BaseModel):
+    id: int
+    email: str
+    # Exclude password
+
+@app.get("/users/", response_model=List[UserOut])
+def get_users():
+    return db.query(User).all()
+
+# Exclude fields
+@app.get("/users/", response_model=User, response_model_exclude={"password"})
+def get_users():
+    return db.query(User).all()
+
+# Include only specific fields
+@app.get("/users/", response_model=User, response_model_include={"id", "email"})
+def get_users():
+    return db.query(User).all()
+
+# Multiple response models
+from fastapi.responses import JSONResponse
+
+@app.get("/items/{item_id}")
+def get_item(item_id: int):
+    if item_id not in database:
+        return JSONResponse(status_code=404, content={"error": "Not found"})
+    return database[item_id]
+
+🌐 WebSockets
+pythonfrom fastapi import WebSocket, WebSocketDisconnect
+from typing import List
+
+class ConnectionManager:
+    def __init__(self):
+        self.active_connections: List[WebSocket] = []
+    
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        self.active_connections.append(websocket)
+    
+    def disconnect(self, websocket: WebSocket):
+        self.active_connections.remove(websocket)
+    
+    async def broadcast(self, message: str):
+        for connection in self.active_connections:
+            await connection.send_text(message)
+
+manager = ConnectionManager()
+
+@app.websocket("/ws/{client_id}")
+async def websocket_endpoint(websocket: WebSocket, client_id: int):
+    await manager.connect(websocket)
+    try:
+        while True:
+            data = await websocket.receive_text()
+            await manager.broadcast(f"Client #{client_id}: {data}")
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
+        await manager.broadcast(f"Client #{client_id} left")
+
+💾 Caching
+pythonfrom fastapi_cache import FastAPICache
+from fastapi_cache.backends.redis import RedisBackend
+from fastapi_cache.decorator import cache
+from redis import asyncio as aioredis
+
+# Initialize
+@app.on_event("startup")
+async def startup():
+    redis = aioredis.from_url("redis://localhost")
+    FastAPICache.init(RedisBackend(redis), prefix="fastapi-cache")
+
+# Cache endpoint
+@app.get("/users/{user_id}")
+@cache(expire=60)  # Cache for 60 seconds
+async def get_user(user_id: int):
+    return await fetch_user_from_db(user_id)
+
+# Custom cache key
+@cache(expire=300, key_builder=lambda *args, **kwargs: f"products:{kwargs.get('category')}")
+async def get_products(category: str):
+    return await fetch_products(category)
+
+# Manual caching with Redis
+import redis
+
+redis_client = redis.Redis(host='localhost', port=6379)
+
+@app.get("/data")
+async def get_data():
+    cached = redis_client.get("data_key")
+    if cached:
+        return json.loads(cached)
+    
+    data = await fetch_data()
+    redis_client.setex("data_key", 3600, json.dumps(data))
+    return data
+
+🧪 Testing
+bash# Install
+pip install pytest pytest-asyncio httpx
+pythonfrom fastapi.testclient import TestClient
+
+# conftest.py
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+@pytest.fixture
+def test_db():
+    Base.metadata.create_all(bind=test_engine)
+    db = TestSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=test_engine)
+
+# test_main.py
+def test_read_main(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.json() == {"message": "Hello World"}
+
+def test_create_user(client):
+    response = client.post(
+        "/users/",
+        json={"name": "Test", "email": "test@example.com", "age": 25}
+    )
+    assert response.status_code == 200
+    assert response.json()["name"] == "Test"
+
+# Async tests
+@pytest.mark.asyncio
+async def test_async_endpoint():
+    async with AsyncClient(app=app, base_url="http://test") as ac:
+        response = await ac.get("/users")
+        assert response.status_code == 200
+
+# Mock external services
+from unittest.mock import patch
+
+def test_external_api(client):
+    with patch('app.external_api_call') as mock_api:
+        mock_api.return_value = {"data": "mocked"}
+        response = client.get("/external")
+        assert response.json() == {"data": "mocked"}
+bash# Run tests
+pytest                          # All tests
+pytest tests/test_main.py      # Specific file
+pytest -v                      # Verbose
+pytest --cov=app tests/       # With coverage
+
+🐳 Docker Deployment
+dockerfile# Dockerfile
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+yaml# docker-compose.yml
+version: '3.8'
+
+services:
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://user:pass@db:5432/dbname
+    depends_on:
+      - db
+  
+  db:
+    image: postgres:15
+    environment:
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=pass
+      - POSTGRES_DB=dbname
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
+bash# Build and run
+docker-compose up --build
+
+# Production
+docker-compose up -d
+
+# View logs
+docker-compose logs -f
+
+📈 Performance Tips
+python# 1. Use async for I/O operations
+@app.get("/data")
+async def get_data():
+    return await fetch_from_db()
+
+# 2. Connection pooling
+engine = create_engine(
+    DATABASE_URL,
+    pool_size=20,
+    max_overflow=10,
+    pool_pre_ping=True
+)
+
+# 3. Eager loading (avoid N+1)
+users = db.query(User).options(
+    selectinload(User.posts)
+).all()
+
+# 4. Pagination
+@app.get("/users")
+def get_users(skip: int = 0, limit: int = 10):
+    return db.query(User).offset(skip).limit(limit).all()
+
+# 5. Field selection
+@app.get("/users", response_model=UserBasic)  # Exclude heavy fields
+def get_users():
+    return db.query(User).all()
+
+# 6. Compression
+from fastapi.middleware.gzip import GZIPMiddleware
+app.add_middleware(GZIPMiddleware, minimum_size=1000)
+
+# 7. Caching (Redis)
+@cache(expire=60)
+async def expensive_operation():
+    pass
+
+# 8. Background tasks for heavy operations
+background_tasks.add_task(send_email)
+
+# 9. Database indexes
+class User(Base):
+    email = Column(String, index=True)
+
+# 10. Multiple workers
+# uvicorn main:app --workers 4
+
+🔒 Security Checklist
+python# ✅ Password hashing
+from passlib.context import CryptContext
+pwd_context = CryptContext(schemes=["bcrypt"])
+
+# ✅ HTTPS only (production)
+# ✅ CORS configuration
+app.add_middleware(CORSMiddleware, allow_origins=["https://yourdomain.com"])
+
+# ✅ SQL injection prevention (use ORM)
+db.query(User).filter(User.id == user_id)  # ✅ Safe
+# db.execute(f"SELECT * FROM users WHERE id={user_id}")  # ❌ Unsafe
+
+# ✅ Rate limiting
+from slowapi import Limiter
+limiter = Limiter(key_func=get_remote_address)
+@limiter.limit("5/minute")
+
+# ✅ Input validation (Pydantic)
+class User(BaseModel):
+    email: EmailStr
+    age: int = Field(..., ge=18, le=120)
+
+# ✅ Environment variables
+from pydantic import BaseSettings
+class Settings(BaseSettings):
+    secret_key: str
+    class Config:
+        env_file = ".env"
+
+# ✅ JWT tokens (short expiry)
+ACCESS_TOKEN_EXPIRE_MINUTES = 15
+
+# ✅ Secure headers
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["yourdomain.com"])
+
+📚 Common Patterns
+Pagination
+python@app.get("/items/")
+def get_items(skip: int = 0, limit: int = 10):
+    total = db.query(Item).count()
+    items = db.query(Item).offset(skip).limit(limit).all()
+    return {
+        "total": total,
+        "items": items,
+        "page": skip // limit + 1,
+        "pages": (total + limit - 1) // limit
+    }
+Soft Delete
+pythonclass User(Base):
+    is_deleted = Column(Boolean, default=False)
+    deleted_at = Column(DateTime, nullable=True)
+
+def soft_delete(db: Session, user_id: int):
+    user = db.query(User).filter(User.id == user_id).first()
+    user.is_deleted = True
+    user.deleted_at = datetime.now()
+    db.commit()
+Search with Filters
+python@app.get("/products")
+def search_products(
+    q: Optional[str] = None,
+    category: Optional[str] = None,
+    min_price: Optional[float] = None,
+    max_price: Optional[float] = None,
+    db: Session = Depends(get_db)
+):
+    query = db.query(Product)
+    
+    if q:
+        query = query.filter(Product.name.ilike(f"%{q}%"))
+    if category:
+        query = query.filter(Product.category == category)
+    if min_price:
+        query = query.filter(Product.price >= min_price)
+    if max_price:
+        query = query.filter(Product.price <= max_price)
+    
+    return query.all()
+Rate Limiting
+pythonfrom slowapi import Limiter
+from slowapi.util import get_remote_address
+
+limiter = Limiter(key_func=get_remote_address)
+app.state.limiter = limiter
+
+@app.get("/api/data")
+@limiter.limit("10/minute")
+def get_data(request: Request):
+    return {"data": []}
+
+🎓 Quick Tips (Tanglish)
+Database
+
+N+1 problem avoid panna joinedload() or selectinload() use pannunga
+Large tables-ku pagination mandatory
+Index create pannunga WHERE, JOIN, ORDER BY columns-ku
+Connection pooling setup pannunga (pool_size=20)
+
+Performance
+
+I/O operations-ku async use pannunga
+Heavy operations background tasks-la run pannunga
+Caching implement pannunga (Redis)
+Response-la unnecessary fields exclude pannunga
+
+Security
+
+Passwords hash pannunga (bcrypt)
+JWT tokens short expiry vekanum
+CORS proper-aa configure pannunga
+Environment variables use pannunga secrets-ku
+Rate limiting implement pannunga
+
+Testing
+
+All endpoints test pannunga
+Positive & negative cases cover pannunga
+80%+ code coverage target vekanum
+Mock external services
+
+Deployment
+
+Docker use pannunga
+Environment-based config (dev/staging/prod)
+Health check endpoints add pannunga
+Logging & monitoring setup pannunga
+Auto-scaling configure pannunga
+
+
+📱 Useful Commands
+bash# Development
+uvicorn main:app --reload
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+
+# Production
+uvicorn main:app --workers 4
+gunicorn main:app -w 4 -k uvicorn.workers.UvicornWorker
+
+# Database migrations (Alembic)
+alembic init alembic
+alembic revision --autogenerate -m "Initial migration"
+alembic upgrade head
+alembic downgrade -1
+
+# Testing
+pytest
+pytest -v
+pytest --cov=app tests/
+pytest tests/test_main.py::test_function
+
+# Docker
+docker build -t myapi .
+docker run -p 8000:8000 myapi
+docker-compose up --build
+docker-compose down
+
+# Dependencies
+pip freeze > requirements.txt
+pip install -r requirements.txt
+
+🌟 Essential Libraries
+bash# Core
+pip install fastapi uvicorn
+
+# Database
+pip install sqlalchemy psycopg2-binary alembic
+
+# Authentication
+pip install python-jose[cryptography] passlib[bcrypt] python-multipart
+
+# Async database
+pip install asyncpg databases
+
+# Validation
+pip install pydantic[email]
+
+# Testing
+pip install pytest pytest-asyncio httpx
+
+# Caching
+pip install fastapi-cache2 redis aioredis
+
+# Rate limiting
+pip install slowapi
+
+# CORS
+# Built-in with FastAPI
+
+# Environment variables
+pip install python-dotenv
+
+# File uploads
+# Built-in with FastAPI
+
+# WebSockets
+# Built-in with FastAPI
+
+# Background tasks
+pip install celery
+
+# Monitoring
+pip install prometheus-fastapi-instrumentator
+```
+
+---
+
+## 🔗 **Useful Resources**
+
+- **Official Docs:** https://fastapi.tiangolo.com
+- **GitHub:** https://github.com/tiangolo/fastapi
+- **SQLAlchemy:** https://docs.sqlalchemy.org
+- **Pydantic:** https://pydantic-docs.helpmanual.io
+- **Alembic:** https://alembic.sqlalchemy.org
+- **JWT:** https://jwt.io
+
+---
+
+## 🎯 **Status Codes Quick Reference**
+```
+200 OK              - Success (GET, PUT)
+201 Created         - Success (POST)
+204 No Content      - Success (DELETE)
+400 Bad Request     - Invalid input
+401 Unauthorized    - Authentication required
+403 Forbidden       - No permission
+404 Not Found       - Resource doesn't exist
+422 Unprocessable   - Validation error
+429 Too Many        - Rate limit exceeded
+500 Internal Error  - Server error
+503 Service Unavail - Server overloaded/maintenance
+
+💡 Pro Tips:
+
+Always use type hints (better autocomplete & validation)
+Write tests from day 1
+Use dependency injection for reusability
+Implement proper error handling
+Monitor performance in production
+Keep dependencies updated
+Document your API (auto-generated Swagger)
+Use environment variables for secrets
+Implement health checks
+Set up proper logging
